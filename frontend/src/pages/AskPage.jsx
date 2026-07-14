@@ -95,6 +95,9 @@ export default function AskPage() {
             <ConfidenceChip level={item.confidence} />
             <span className="chip kind">intent: {item.intent}</span>
             <span className="chip kind">{item.composedBy === 'atlas-engine' ? 'deterministic engine' : `composed by ${item.composedBy}`}</span>
+            {item.agentSteps?.map((s, i) => (
+              <span key={i} className="chip accent" title={String(s.input).slice(0, 120)}>🛠 {s.tool}</span>
+            ))}
             <span style={{ flex: 1 }} />
             <button className="ghost" onClick={() => saveReport(item)}>Save as report</button>
           </div>

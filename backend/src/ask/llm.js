@@ -12,7 +12,7 @@ import Anthropic from '@anthropic-ai/sdk';
  */
 
 const ANTHROPIC_MODEL = () => process.env.SYSTEMATLAS_MODEL || 'claude-opus-4-8';
-const GEMINI_MODELS = () =>
+export const GEMINI_MODEL_CHAIN = () =>
   [
     process.env.GEMINI_MODEL,
     'gemini-flash-latest',      // alias for the latest stable Flash
@@ -22,9 +22,11 @@ const GEMINI_MODELS = () =>
     'gemini-2.0-flash',
   ].filter(Boolean);
 
+const GEMINI_MODELS = GEMINI_MODEL_CHAIN;
+
 let anthropicClient = null;
 
-function availableProviders() {
+export function availableProviders() {
   const providers = [];
   if (process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN) providers.push('anthropic');
   if (process.env.GEMINI_API_KEY) providers.push('gemini');

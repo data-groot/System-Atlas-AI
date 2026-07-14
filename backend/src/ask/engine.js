@@ -7,6 +7,7 @@ import { runSelect } from '../store/database.js';
 import { computeFlows, findFlow } from '../atlas/flows.js';
 import { buildOnboarding } from '../atlas/onboarding.js';
 import { composeAnswer, llmAvailable } from './llm.js';
+import { runAgent } from './agent.js';
 
 /**
  * Ask Atlas: routes a natural-language question to the right deterministic
@@ -20,25 +21,39 @@ export async function askAtlas(question, history = []) {
   const intent = classifyIntent(question);
   const handler = HANDLERS[intent] || HANDLERS.overview;
   const result = handler(ws, question);
+  const digest = workspaceDigest(ws);
 
-  const { answer, composedBy } = await composeAnswer(
+  // Preferred path: the LangGraph agent plans and calls analysis tools itself.
+  let composed = null;
+  let agentSteps = null;
+  if (llmAvailable()) {
+    const agentResult = await runAgent(question, history, digest);
+    if (agentResult) {
+      composed = { answer: agentResult.answer, composedBy: agentResult.composedBy };
+      agentSteps = agentResult.steps;
+    }
+  }
+
+  // Fallback: single grounded completion, then the deterministic template.
+  const { answer, composedBy } = composed || (await composeAnswer(
     question,
     {
       intent,
-      workspaceDigest: workspaceDigest(ws),
+      workspaceDigest: digest,
       evidence: result.evidence,
       trace: result.trace || null,
       extras: result.llmContext || null,
     },
     result.answer,
     history
-  );
+  ));
 
   return {
     question,
     intent,
     answer,
     composedBy,
+    agentSteps,
     llmEnabled: llmAvailable(),
     confidence: result.confidence,
     evidence: result.evidence || [],
