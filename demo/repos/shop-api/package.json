@@ -1,0 +1,19 @@
+{
+  "name": "shop-api",
+  "version": "2.4.1",
+  "private": true,
+  "description": "REST API for the Shop platform: orders, payments, auth, analytics",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "better-sqlite3": "^11.1.2",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "jsonwebtoken": "^9.0.2"
+  }
+}

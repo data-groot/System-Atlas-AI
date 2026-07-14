@@ -1,0 +1,84 @@
+import fs from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { WORKSPACE } from '../config.js';
+import { getSources } from './workspaceStore.js';
+
+/**
+ * Active database resolution:
+ *  - default: the demo shop database, rebuilt in memory from schema.sql + seed.sql
+ *  - user-connected SQLite file: opened read-only, live queries run against it
+ *  - user-connected DDL: schema-only — no live database, queries are unavailable
+ */
+let db = null;
+let activeKey = null;
+
+function currentConfig() {
+  const src = getSources().database;
+  if (src?.type === 'sqlite') return { type: 'sqlite', path: src.path, key: `sqlite:${src.path}` };
+  if (src?.type === 'ddl') return { type: 'ddl', key: 'ddl' };
+  return { type: 'demo', key: 'demo' };
+}
+
+export function getDb() {
+  const cfg = currentConfig();
+  if (cfg.type === 'ddl') return null;
+  if (db && activeKey === cfg.key) return db;
+  closeDb();
+
+  if (cfg.type === 'sqlite') {
+    try {
+      db = new DatabaseSync(cfg.path, { readOnly: true });
+    } catch {
+      db = new DatabaseSync(cfg.path); // older Node without readOnly option; the SQL gate still enforces SELECT-only
+    }
+  } else {
+    db = new DatabaseSync(':memory:');
+    db.exec(fs.readFileSync(WORKSPACE.schemaFile, 'utf8'));
+    db.exec(fs.readFileSync(WORKSPACE.seedFile, 'utf8'));
+  }
+  activeKey = cfg.key;
+  return db;
+}
+
+function closeDb() {
+  if (db) {
+    try { db.close(); } catch { /* already closed */ }
+    db = null;
+    activeKey = null;
+  }
+}
+
+export function resetDb() {
+  closeDb();
+}
+
+/** Run a validated read-only SELECT and return rows (max `limit`). */
+export function runSelect(sql, limit = 200) {
+  const d = getDb();
+  if (!d) {
+    throw new Error('The connected database source is schema-only (DDL) — live queries are unavailable. Disconnect it to query the demo database, or connect a SQLite file.');
+  }
+  const rows = d.prepare(sql).all();
+  return rows.slice(0, limit);
+}
+
+/** DDL of the active database, for schema indexing. */
+export function activeDdl() {
+  const cfg = currentConfig();
+  if (cfg.type === 'ddl') return { ddl: getSources().database.ddl, label: getSources().database.name || 'connected DDL' };
+  if (cfg.type === 'sqlite') {
+    const rows = getDb()
+      .prepare(`SELECT sql FROM sqlite_master WHERE type IN ('table','index') AND sql IS NOT NULL AND name NOT LIKE 'sqlite_%'`)
+      .all();
+    return { ddl: rows.map((r) => `${r.sql};`).join('\n'), label: `SQLite: ${cfg.path}` };
+  }
+  return null; // demo — index the schema.sql file directly
+}
+
+/** Description of the active database for the workspace summary. */
+export function databaseInfo() {
+  const cfg = currentConfig();
+  if (cfg.type === 'sqlite') return { active: 'sqlite', label: cfg.path, custom: true, liveQueries: true };
+  if (cfg.type === 'ddl') return { active: 'ddl', label: getSources().database.name || 'uploaded DDL', custom: true, liveQueries: false };
+  return { active: 'demo', label: 'Shop database (demo, SQLite in-memory)', custom: false, liveQueries: true };
+}

@@ -1,0 +1,14 @@
+node_modules/
+dist/
+build/
+
+# Secrets — never commit API keys
+.env
+*.env.local
+
+# Runtime data: uploaded datasets, extracted zip repos, saved reports, local DBs
+backend/data/
+
+*.log
+.DS_Store
+Thumbs.db

@@ -1,0 +1,20 @@
+{
+  "name": "systematlas-backend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SystemAtlas AI backend: indexers, knowledge graph, analysis engine, Ask Atlas",
+  "type": "module",
+  "engines": {
+    "node": ">=22.5"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.111.0",
+    "adm-zip": "^0.5.16",
+    "cors": "^2.8.5",
+    "express": "^4.21.0"
+  }
+}
