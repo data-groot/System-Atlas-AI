@@ -60,6 +60,10 @@ function profileColumn(name, records) {
       p25: round(nums[Math.floor(nums.length * 0.25)]),
       p75: round(nums[Math.floor(nums.length * 0.75)]),
     };
+  } else if (dateLike && values.length) {
+    const sorted = values.map(String).sort();
+    col.range = [sorted[0], sorted[sorted.length - 1]];
+    if (distinct.length <= 12) col.values = distinct;
   } else if (distinct.length <= 12) {
     col.values = distinct;
   }

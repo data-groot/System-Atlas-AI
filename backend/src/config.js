@@ -19,24 +19,43 @@ export const ROOT = path.resolve(__dirname, '..', '..');
 export const DEMO_DIR = path.join(ROOT, 'demo');
 export const DATA_DIR = path.join(ROOT, 'backend', 'data');
 
-// The demo workspace indexed at startup.
+// SYSTEMATLAS_MODE=demo (default) preloads the sample Shop Platform sources.
+// SYSTEMATLAS_MODE=production starts with a completely empty workspace and
+// disables server-local filesystem paths as connect methods.
+export const MODE = process.env.SYSTEMATLAS_MODE === 'production' ? 'production' : 'demo';
+export const IS_DEMO = MODE === 'demo';
+
+// The workspace indexed at startup. `name` is the workspace label shown in
+// the overview heading (not any single source). In demo mode it ships
+// preloaded with the demo Shop Platform sources; in production mode it starts
+// empty and aggregates only what the user connects.
 export const WORKSPACE = {
-  id: 'shop-platform',
-  name: 'Shop Platform',
-  description: 'Demo e-commerce system: React storefront, Express API, SQLite orders database, sales analytics dataset.',
-  repos: [
-    { name: 'shopfront', path: path.join(DEMO_DIR, 'repos', 'shopfront') },
-    { name: 'shop-api', path: path.join(DEMO_DIR, 'repos', 'shop-api') },
-  ],
-  schemaFile: path.join(DEMO_DIR, 'db', 'schema.sql'),
-  seedFile: path.join(DEMO_DIR, 'db', 'seed.sql'),
-  datasets: [
-    {
-      id: 'monthly_sales',
-      name: 'Monthly sales by region',
-      file: path.join(DEMO_DIR, 'data', 'monthly_sales.csv'),
-    },
-  ],
+  id: 'my-workspace',
+  name: 'My Workspace',
+  description: 'A unified workspace aggregating every connected repository, database, and dataset into one cross-layer knowledge graph.',
+  repos: IS_DEMO
+    ? [
+        { name: 'shopfront', path: path.join(DEMO_DIR, 'repos', 'shopfront') },
+        { name: 'shop-api', path: path.join(DEMO_DIR, 'repos', 'shop-api') },
+      ]
+    : [],
+  schemaFile: IS_DEMO ? path.join(DEMO_DIR, 'db', 'schema.sql') : null,
+  seedFile: IS_DEMO ? path.join(DEMO_DIR, 'db', 'seed.sql') : null,
+  datasets: IS_DEMO
+    ? [
+        {
+          id: 'monthly_sales',
+          name: 'Monthly sales by region',
+          file: path.join(DEMO_DIR, 'data', 'monthly_sales.csv'),
+        },
+      ]
+    : [],
 };
 
 export const PORT = Number(process.env.PORT) || 4000;
+
+// Maximum accepted repository ZIP upload, in megabytes (binary upload route).
+export const MAX_ZIP_MB = Number(process.env.MAX_ZIP_MB) || 250;
+
+// Maximum accepted SQLite database upload, in megabytes.
+export const MAX_DB_MB = Number(process.env.MAX_DB_MB) || 100;

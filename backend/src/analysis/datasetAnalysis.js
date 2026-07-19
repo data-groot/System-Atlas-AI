@@ -118,6 +118,81 @@ function roundN(x) {
   return Math.abs(x) >= 100 ? Math.round(x) : Math.round(x * 100) / 100;
 }
 
+/** Pearson correlations between all numeric column pairs, strongest first. */
+export function correlations(dataset) {
+  const numeric = dataset.columns.filter((c) => c.type === 'number');
+  const series = {};
+  for (const c of numeric) {
+    series[c.name] = dataset.records.map((r) => Number(r[c.name])).map((v) => (Number.isNaN(v) ? null : v));
+  }
+  const pairs = [];
+  for (let i = 0; i < numeric.length; i++) {
+    for (let j = i + 1; j < numeric.length; j++) {
+      const a = [];
+      const b = [];
+      for (let k = 0; k < dataset.records.length; k++) {
+        const x = series[numeric[i].name][k];
+        const y = series[numeric[j].name][k];
+        if (x != null && y != null) { a.push(x); b.push(y); }
+      }
+      const r = pearson(a, b);
+      if (r != null) pairs.push({ a: numeric[i].name, b: numeric[j].name, r: Math.round(r * 1000) / 1000, n: a.length });
+    }
+  }
+  return pairs.sort((x, y) => Math.abs(y.r) - Math.abs(x.r));
+}
+
+function pearson(a, b) {
+  const n = a.length;
+  if (n < 3) return null;
+  const ma = a.reduce((s, v) => s + v, 0) / n;
+  const mb = b.reduce((s, v) => s + v, 0) / n;
+  let num = 0; let da = 0; let db = 0;
+  for (let i = 0; i < n; i++) {
+    num += (a[i] - ma) * (b[i] - mb);
+    da += (a[i] - ma) ** 2;
+    db += (b[i] - mb) ** 2;
+  }
+  const den = Math.sqrt(da * db);
+  return den === 0 ? null : num / den;
+}
+
+/** Value counts for categorical (string) columns, top 12 values each. */
+export function categoryFrequencies(dataset) {
+  const out = [];
+  for (const col of dataset.columns.filter((c) => c.type === 'string')) {
+    const counts = new Map();
+    for (const rec of dataset.records) {
+      const v = String(rec[col.name] ?? '');
+      if (v === '') continue;
+      counts.set(v, (counts.get(v) || 0) + 1);
+    }
+    out.push({
+      column: col.name,
+      values: [...counts.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 12)
+        .map(([value, count]) => ({ value, count })),
+    });
+  }
+  return out;
+}
+
+/** Row-level outliers per numeric column (robust z over raw values). */
+export function rowOutliers(dataset, threshold = 4) {
+  const results = [];
+  for (const col of dataset.columns.filter((c) => c.type === 'number' && c.stats)) {
+    const points = dataset.records
+      .map((r, i) => ({ row: i + 1, value: Number(r[col.name]) }))
+      .filter((p) => !Number.isNaN(p.value));
+    const flagged = detectAnomalies(points, { labelKey: 'row', valueKey: 'value', threshold });
+    if (flagged.length) {
+      results.push({ column: col.name, count: flagged.length, examples: flagged.slice(0, 5) });
+    }
+  }
+  return results;
+}
+
 /** Deterministic fallback answer: a markdown stats table over all rows. */
 export function statsFallbackAnswer(dataset) {
   const stats = describeDataset(dataset);

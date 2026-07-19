@@ -1,4 +1,3 @@
-import { useEffect, useRef, useState } from 'react';
 import { marked } from 'marked';
 import {
   ResponsiveContainer, LineChart, Line, BarChart, Bar,
@@ -35,7 +34,7 @@ const KIND_LABELS = {
   component: 'Frontend component',
   apiFunction: 'API client function',
   endpoint: 'HTTP endpoint',
-  serviceFunction: 'Service',
+  serviceFunction: 'Tool',
   repositoryFunction: 'Repository',
   table: 'Database table',
   column: 'Database column',
@@ -188,25 +187,4 @@ export function EmptyState({ glyph = '◌', title, children }) {
       <div style={{ fontSize: 12.8 }}>{children}</div>
     </div>
   );
-}
-
-/** Animated count-up for stat tiles. */
-export function CountUp({ value, duration = 700 }) {
-  const [display, setDisplay] = useState(0);
-  const startRef = useRef(null);
-  useEffect(() => {
-    let raf;
-    const target = Number(value) || 0;
-    const step = (ts) => {
-      if (startRef.current == null) startRef.current = ts;
-      const t = Math.min(1, (ts - startRef.current) / duration);
-      const eased = 1 - Math.pow(1 - t, 3);
-      setDisplay(Math.round(target * eased));
-      if (t < 1) raf = requestAnimationFrame(step);
-    };
-    startRef.current = null;
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
-  }, [value, duration]);
-  return <>{display.toLocaleString('en-US')}</>;
 }

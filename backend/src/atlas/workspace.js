@@ -5,7 +5,7 @@ import { indexDatasetFile, indexDatasetText } from '../indexer/datasetIndexer.js
 import { buildGraph } from '../graph/buildGraph.js';
 import { makeGraphIndex } from '../graph/trace.js';
 import { listUploads, getSources } from '../store/workspaceStore.js';
-import { activeDdl } from '../store/database.js';
+import { activeDdl, databaseInfo } from '../store/database.js';
 
 /**
  * Indexes the whole workspace at boot (and after source changes) and holds it
@@ -37,17 +37,27 @@ export function getWorkspace() {
       }
     }
 
-    // Database schema: user-connected SQLite/DDL, or the demo schema file.
+    // Database schema: user-connected SQLite/DDL, the demo schema file (demo
+    // mode), or an empty schema when nothing is connected (production mode).
+    const emptySchema = () => ({ file: null, tables: [], indexes: [], relationships: [] });
     let schema;
     try {
       const custom = activeDdl();
-      schema = custom ? indexSchemaText(custom.ddl, custom.label) : indexSchema(WORKSPACE.schemaFile);
+      schema = custom
+        ? indexSchemaText(custom.ddl, custom.label)
+        : WORKSPACE.schemaFile
+          ? indexSchema(WORKSPACE.schemaFile)
+          : emptySchema();
       if (custom && schema.tables.length === 0) {
         sourceErrors.push({ source: 'database', error: 'No CREATE TABLE statements could be parsed from the connected source.' });
       }
     } catch (err) {
       sourceErrors.push({ source: 'database', error: err.message });
-      schema = indexSchema(WORKSPACE.schemaFile);
+      try {
+        schema = WORKSPACE.schemaFile ? indexSchema(WORKSPACE.schemaFile) : emptySchema();
+      } catch {
+        schema = emptySchema();
+      }
     }
 
     // Datasets: demo + uploads.
@@ -66,7 +76,7 @@ export function getWorkspace() {
       }
     }
 
-    const graph = buildGraph({ repos, schema, datasets });
+    const graph = buildGraph({ repos, schema, datasets, dbLabel: databaseInfo().label.split(' (')[0] });
     const index = makeGraphIndex(graph);
 
     state = {

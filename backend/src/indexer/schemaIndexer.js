@@ -24,26 +24,50 @@ export function indexSchemaText(sql, sourceLabel) {
     for (const rawLine of splitColumnDefs(body)) {
       const def = rawLine.replace(/\s+/g, ' ').trim();
       if (!def) continue;
-      const colMatch = def.match(/^(\w+)\s+(INTEGER|TEXT|REAL|BLOB|NUMERIC)\b(.*)$/i);
+
+      // Table-level constraint: [CONSTRAINT name] FOREIGN KEY (a, b) REFERENCES t (x, y)
+      // — the most common way generated schemas declare FKs.
+      const tfk = def.match(/^(?:CONSTRAINT\s+\S+\s+)?FOREIGN KEY\s*\(([^)]+)\)\s*REFERENCES\s+["'`[]?(\w+)["'`\]]?\s*(?:\(([^)]+)\))?/i);
+      if (tfk) {
+        const fromCols = tfk[1].split(',').map(unquoteIdent);
+        const toCols = (tfk[3] || '').split(',').map(unquoteIdent).filter(Boolean);
+        fromCols.forEach((col, idx) => {
+          foreignKeys.push({ column: col, refTable: tfk[2], refColumn: toCols[idx] || toCols[0] || col });
+        });
+        continue;
+      }
+      if (/^(PRIMARY KEY|UNIQUE|CHECK|CONSTRAINT)\b/i.test(def)) continue;
+
+      // Column def — identifier may be quoted; type may be any dialect name (VARCHAR(255), DATETIME…).
+      const colMatch = def.match(/^["'`[]?(\w+)["'`\]]?\s+([A-Za-z]\w*(?:\s*\([^)]*\))?)(.*)$/);
       if (!colMatch) continue;
-      const [, name, type, rest] = colMatch;
+      const [, name, rawType, rest] = colMatch;
       const column = {
         name,
-        type: type.toUpperCase(),
+        type: rawType.replace(/\s*\(.*$/, '').toUpperCase(),
         primaryKey: /PRIMARY KEY/i.test(rest),
         notNull: /NOT NULL/i.test(rest),
         unique: /\bUNIQUE\b/i.test(rest),
         default: (rest.match(/DEFAULT\s+(\([^)]*\)|'[^']*'|\S+)/i) || [])[1] || null,
         enumValues: parseCheckEnum(rest, name),
       };
-      const fk = rest.match(/REFERENCES\s+(\w+)\s*\((\w+)\)/i);
+      const fk = rest.match(/REFERENCES\s+["'`[]?(\w+)["'`\]]?\s*\(\s*["'`[]?(\w+)/i);
       if (fk) {
         foreignKeys.push({ column: name, refTable: fk[1], refColumn: fk[2] });
       }
       columns.push(column);
     }
 
-    tables.push({ name: tableName, line, columns, foreignKeys });
+    // Dedupe (a column can carry both an inline and a table-level declaration).
+    const fkSeen = new Set();
+    const uniqueFks = foreignKeys.filter((fk) => {
+      const key = `${fk.column}→${fk.refTable}.${fk.refColumn}`;
+      if (fkSeen.has(key)) return false;
+      fkSeen.add(key);
+      return true;
+    });
+
+    tables.push({ name: tableName, line, columns, foreignKeys: uniqueFks });
   }
 
   const indexes = [];
@@ -68,6 +92,10 @@ export function indexSchemaText(sql, sourceLabel) {
   }
 
   return { file: sourceLabel, tables, indexes, relationships };
+}
+
+function unquoteIdent(s) {
+  return s.trim().replace(/^["'`[]+|["'`\]]+$/g, '');
 }
 
 /** Split a CREATE TABLE body into individual definitions, respecting parentheses. */

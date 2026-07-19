@@ -15,6 +15,20 @@ async function request(method, path, body) {
   return res.status === 204 ? null : res.json();
 }
 
+async function rawUpload(path, file, contentType) {
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': contentType },
+    body: file,
+  });
+  if (!res.ok) {
+    let detail = `${res.status}`;
+    try { detail = (await res.json()).error || detail; } catch { /* keep status */ }
+    throw new Error(detail);
+  }
+  return res.json();
+}
+
 export const api = {
   workspace: () => request('GET', '/api/workspace'),
   repos: () => request('GET', '/api/repos'),
@@ -27,14 +41,23 @@ export const api = {
   uploadDataset: (name, csv) => request('POST', '/api/datasets/upload', { name, csv }),
   deleteDataset: (id) => request('DELETE', `/api/datasets/${id}`),
   addRepoPath: (name, path) => request('POST', '/api/sources/repo', { name, path }),
-  addRepoZip: (name, zipBase64) => request('POST', '/api/sources/repo/zip', { name, zipBase64 }),
+  // Streams the zip as raw bytes — no base64 inflation, supports large repos.
+  addRepoZipBinary: (name, file) =>
+    rawUpload(`/api/sources/repo/zip-binary?name=${encodeURIComponent(name)}`, file, 'application/zip'),
+  // Uploads a SQLite .db/.sqlite file into the workspace (opened read-only).
+  uploadDatabaseFile: (name, file) =>
+    rawUpload(`/api/sources/database/upload?name=${encodeURIComponent(name)}`, file, 'application/octet-stream'),
   removeRepo: (name) => request('DELETE', `/api/sources/repo/${encodeURIComponent(name)}`),
   connectDatabase: (payload) => request('POST', '/api/sources/database', payload),
   disconnectDatabase: () => request('DELETE', '/api/sources/database'),
-  analyzeDataset: (id, question, history = []) => request('POST', `/api/datasets/${id}/analyze`, { question, history }),
   query: (sql) => request('POST', '/api/query', { sql }),
-  ask: (question, history = []) => request('POST', '/api/ask', { question, history }),
-  onboarding: (profile) => request('POST', '/api/onboarding', profile),
+  ask: (question, history = [], context = null) => request('POST', '/api/ask', { question, history, context }),
+  sources: () => request('GET', '/api/sources'),
+  findings: (scope) => request('GET', `/api/findings${scope ? `?scope=${encodeURIComponent(scope)}` : ''}`),
+  search: (q) => request('GET', `/api/search?q=${encodeURIComponent(q)}`),
+  datasetStats: (id) => request('GET', `/api/datasets/${id}/stats`),
+  exploreDataset: (id, params) => request('POST', `/api/datasets/${id}/explore`, params),
+  datasetAnomalies: (id) => request('GET', `/api/datasets/${id}/anomalies`),
   reports: () => request('GET', '/api/reports'),
   saveReport: (title, content) => request('POST', '/api/reports', { title, content }),
   deleteReport: (id) => request('DELETE', `/api/reports/${id}`),

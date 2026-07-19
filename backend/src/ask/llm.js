@@ -85,7 +85,7 @@ export async function composeAnswer(question, evidenceBundle, fallbackAnswer, hi
 
 // ------------------------------------------------------------------ Claude
 
-async function askClaude(userText, history) {
+async function askClaude(userText, history, system = SYSTEM_PROMPT) {
   if (!anthropicClient) anthropicClient = new Anthropic();
   const messages = [];
   for (const turn of history) {
@@ -97,7 +97,7 @@ async function askClaude(userText, history) {
   const response = await anthropicClient.messages.create({
     model: ANTHROPIC_MODEL(),
     max_tokens: 16000,
-    system: SYSTEM_PROMPT,
+    system,
     messages,
   });
   const text = response.content
@@ -110,7 +110,7 @@ async function askClaude(userText, history) {
 
 // ------------------------------------------------------------------ Gemini
 
-async function askGemini(userText, history) {
+async function askGemini(userText, history, system = SYSTEM_PROMPT) {
   const contents = [];
   for (const turn of history) {
     contents.push({ role: 'user', parts: [{ text: turn.question }] });
@@ -130,7 +130,7 @@ async function askGemini(userText, history) {
             'x-goog-api-key': process.env.GEMINI_API_KEY,
           },
           body: JSON.stringify({
-            system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
+            system_instruction: { parts: [{ text: system }] },
             contents,
             generationConfig: { maxOutputTokens: 8192 },
           }),
@@ -160,4 +160,23 @@ async function askGemini(userText, history) {
     }
   }
   throw lastError || new Error('No Gemini model responded');
+}
+
+/**
+ * Raw completion with a caller-supplied system prompt, walking the same
+ * provider priority order. Used by the multi-agent supervisor and composer.
+ * Returns {answer, composedBy} or null when every provider fails.
+ */
+export async function completeWith(system, userText, history = []) {
+  for (const provider of availableProviders()) {
+    try {
+      const result = provider === 'anthropic'
+        ? await askClaude(userText, history, system)
+        : await askGemini(userText, history, system);
+      if (result.answer?.trim()) return result;
+    } catch (err) {
+      console.warn(`completeWith: provider "${provider}" failed (${String(err.message).slice(0, 120)})`);
+    }
+  }
+  return null;
 }

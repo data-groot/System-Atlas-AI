@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
+import { useAtlas } from '../context/AtlasContext.jsx';
 import { Markdown, ConfidenceChip, EvidenceCard, TracePath, DataTable, ChartView, ErrorBox } from '../components/shared.jsx';
 
 const SUGGESTIONS = [
@@ -9,59 +10,54 @@ const SUGGESTIONS = [
   'Which tables are related to customers?',
   'Show monthly revenue and detect unusual months',
   'Explain the payment flow',
-  'Explain the authentication flow',
-  'I joined the payments team — what should I understand first?',
-  'Generate the system architecture',
   'Trace the order total from the database to the frontend',
 ];
 
+/**
+ * Investigation mode — the expanded Ask Atlas experience. Shares its
+ * conversation with the side panel, so expanding mid-conversation keeps
+ * everything: tool calls, evidence, traces, charts.
+ */
 export default function AskPage() {
+  const atlas = useAtlas();
   const [question, setQuestion] = useState('');
-  const [history, setHistory] = useState([]);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
   const [params, setParams] = useSearchParams();
   const bootRef = useRef(false);
 
-  // Question handed off from the home hero (?q=...).
   useEffect(() => {
     const q = params.get('q');
     if (q && !bootRef.current) {
       bootRef.current = true;
       setParams({}, { replace: true });
-      ask(q);
+      atlas.ask(q);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function ask(q) {
     const query = (q ?? question).trim();
-    if (!query || busy) return;
-    setBusy(true);
-    setError(null);
+    if (!query || atlas.busy) return;
     setQuestion('');
-    try {
-      // history state is newest-first; send the last turns in chronological order.
-      const priorTurns = [...history].reverse().slice(-6).map((h) => ({ question: h.question, answer: h.answer }));
-      const result = await api.ask(query, priorTurns);
-      setHistory((h) => [result, ...h]);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
+    await atlas.ask(query);
   }
 
   async function saveReport(item) {
-    const title = item.question.slice(0, 80);
-    await api.saveReport(title, item.answer + evidenceAppendix(item));
+    await api.saveReport(item.question.slice(0, 80), item.answer + evidenceAppendix(item));
     alert('Saved to Reports.');
   }
 
+  const turns = [...atlas.conversation].reverse(); // newest first
+
   return (
     <>
-      <h1 className="page-title">Ask Atlas</h1>
-      <p className="page-sub">Natural-language questions over your repositories, database, and datasets — every answer is evidence-backed.</p>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
+        <h1 className="page-title">Ask Atlas — Investigation</h1>
+        {atlas.context?.label && <span className="chip accent">context: {atlas.context.label}</span>}
+        {atlas.conversation.length > 0 && (
+          <button className="ghost" style={{ marginLeft: 'auto' }} onClick={atlas.clear}>Clear conversation</button>
+        )}
+      </div>
+      <p className="page-sub">The full workspace conversation — tool calls, evidence, traces, and charts. The side panel shares this history.</p>
 
       <div className="ask-box">
         <input
@@ -69,15 +65,15 @@ export default function AskPage() {
           onChange={(e) => setQuestion(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && ask()}
           placeholder="e.g. Where does the order status displayed on the dashboard come from?"
-          disabled={busy}
+          disabled={atlas.busy}
           autoFocus
         />
-        <button className="primary" onClick={() => ask()} disabled={busy}>
-          {busy ? 'Analyzing…' : 'Ask'}
+        <button className="primary" onClick={() => ask()} disabled={atlas.busy}>
+          {atlas.busy ? 'Analyzing…' : 'Ask'}
         </button>
       </div>
 
-      {history.length === 0 && (
+      {turns.length === 0 && (
         <div className="suggestions">
           {SUGGESTIONS.map((s) => (
             <div key={s} className="suggestion" onClick={() => ask(s)}>{s}</div>
@@ -85,18 +81,36 @@ export default function AskPage() {
         </div>
       )}
 
-      {error && <ErrorBox error={error} />}
-      {busy && <div className="loading">Inspecting sources, walking the knowledge graph…</div>}
+      {atlas.error && <ErrorBox error={atlas.error} />}
+      {atlas.busy && <div className="loading"><span className="spinner" /> Inspecting sources, walking the knowledge graph…</div>}
 
-      {history.map((item, idx) => (
-        <div className="card" key={history.length - idx}>
-          <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 8 }}>{item.question}</div>
+      {turns.map((item, idx) => (
+        <div className="card" key={turns.length - idx}>
+          <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 8 }}>
+            {item.question}
+            {item.askedAbout && <span className="chip kind" style={{ marginLeft: 8 }}>about {item.askedAbout}</span>}
+          </div>
           <div className="answer-meta">
             <ConfidenceChip level={item.confidence} />
             <span className="chip kind">intent: {item.intent}</span>
             <span className="chip kind">{item.composedBy === 'atlas-engine' ? 'deterministic engine' : `composed by ${item.composedBy}`}</span>
+            {item.orchestration?.filter((o) => o.agent !== 'verification').map((o, i) => (
+              <span key={`o${i}`} className={`chip ${o.status === 'completed' ? 'verified' : 'unverified'}`}
+                title={`${o.toolsCalled.join(', ') || 'no tools'} · ${o.durationMs}ms`}>
+                {o.status === 'completed' ? '✓' : '✗'} {o.agent} agent
+              </span>
+            ))}
+            {item.verification && (
+              <span className={`chip ${item.verification.unsupportedClaims?.length ? 'partial' : 'verified'}`}
+                title={item.verification.unsupportedClaims?.map((u) => `${u.claim} (${u.reason})`).join(' | ') || 'all claims checked against the index'}>
+                {item.verification.verifiedClaims} claims verified
+                {item.verification.unsupportedClaims?.length ? ` · ${item.verification.unsupportedClaims.length} removed` : ''}
+              </span>
+            )}
             {item.agentSteps?.map((s, i) => (
-              <span key={i} className="chip accent" title={String(s.input).slice(0, 120)}>🛠 {s.tool}</span>
+              <span key={i} className="chip accent" title={String(s.input).slice(0, 120)}>
+                🛠 {s.agent ? `${s.agent} · ` : ''}{s.tool}
+              </span>
             ))}
             <span style={{ flex: 1 }} />
             <button className="ghost" onClick={() => saveReport(item)}>Save as report</button>

@@ -6,6 +6,7 @@ import { relatedTables } from '../indexer/schemaIndexer.js';
 import { describeDataset, analyzeDataset } from '../analysis/datasetAnalysis.js';
 import { validateReadOnly } from '../analysis/safeSql.js';
 import { runSelect } from '../store/database.js';
+import { searchCode as searchCodeShared } from '../services/codeSearch.js';
 
 /**
  * The five typed analysis tools the Ask Atlas agent can invoke. Every tool
@@ -152,20 +153,8 @@ export function makeTools(steps) {
     async ({ query, repo }) => {
       record('search_code', query);
       const ws = getWorkspace();
-      const needle = query.toLowerCase();
-      const hits = [];
-      for (const r of ws.repos) {
-        if (repo && r.name.toLowerCase() !== repo.toLowerCase()) continue;
-        for (const f of r.files) {
-          const lines = f.source.split('\n');
-          for (let i = 0; i < lines.length && hits.length < 12; i++) {
-            if (lines[i].toLowerCase().includes(needle)) {
-              hits.push({ at: `${r.name}/${f.path}:${i + 1}`, line: lines[i].trim().slice(0, 160) });
-            }
-          }
-          if (hits.length >= 12) break;
-        }
-      }
+      const hits = searchCodeShared(ws, query, { repo, limit: 12 })
+        .map((h) => ({ at: `${h.repo}/${h.file}:${h.line}`, line: h.text }));
       return JSON.stringify(hits.length ? { matches: hits } : { error: `No code matches for "${query}".` });
     },
     {

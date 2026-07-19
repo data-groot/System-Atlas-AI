@@ -8,6 +8,7 @@ import { computeFlows, findFlow } from '../atlas/flows.js';
 import { buildOnboarding } from '../atlas/onboarding.js';
 import { composeAnswer, llmAvailable } from './llm.js';
 import { runAgent } from './agent.js';
+import { runOrchestration } from '../agents/orchestrator.js';
 
 /**
  * Ask Atlas: routes a natural-language question to the right deterministic
@@ -16,18 +17,34 @@ import { runAgent } from './agent.js';
  *   intent, answer (markdown), confidence, evidence[], and optional
  *   trace / chart / table / diagram / sql / followups.
  */
-export async function askAtlas(question, history = []) {
+export async function askAtlas(question, history = [], context = null) {
   const ws = getWorkspace();
   const intent = classifyIntent(question);
   const handler = HANDLERS[intent] || HANDLERS.overview;
   const result = handler(ws, question);
   const digest = workspaceDigest(ws);
 
-  // Preferred path: the LangGraph agent plans and calls analysis tools itself.
+  // Preferred path 1: supervisor-routed multi-agent orchestration
+  // (specialists → verification → composer). Returns null out of scope.
   let composed = null;
   let agentSteps = null;
+  let orchestration = null;
+  let verification = null;
   if (llmAvailable()) {
-    const agentResult = await runAgent(question, history, digest);
+    const multi = await runOrchestration({
+      question, history, context, intent, ws, digest, deterministicResult: result,
+    });
+    if (multi) {
+      composed = { answer: multi.answer, composedBy: multi.composedBy };
+      agentSteps = multi.steps;
+      orchestration = multi.orchestration;
+      verification = multi.verification;
+    }
+  }
+
+  // Preferred path 2: the proven single ReAct agent.
+  if (!composed && llmAvailable()) {
+    const agentResult = await runAgent(question, history, digest, context);
     if (agentResult) {
       composed = { answer: agentResult.answer, composedBy: agentResult.composedBy };
       agentSteps = agentResult.steps;
@@ -39,6 +56,7 @@ export async function askAtlas(question, history = []) {
     question,
     {
       intent,
+      uiContext: context,
       workspaceDigest: digest,
       evidence: result.evidence,
       trace: result.trace || null,
@@ -54,6 +72,8 @@ export async function askAtlas(question, history = []) {
     answer,
     composedBy,
     agentSteps,
+    orchestration,
+    verification,
     llmEnabled: llmAvailable(),
     confidence: result.confidence,
     evidence: result.evidence || [],

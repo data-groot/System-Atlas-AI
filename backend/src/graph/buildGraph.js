@@ -10,7 +10,7 @@ import { functionBody, pythonFunctionBody, lineOf } from '../indexer/repoIndexer
  * Every edge carries evidence (file, line, snippet) and a `verified` flag.
  * Edges are only created from statically observed facts — never guessed.
  */
-export function buildGraph({ repos, schema, datasets }) {
+export function buildGraph({ repos, schema, datasets, dbLabel = 'Connected database' }) {
   const nodes = new Map();
   const edges = [];
 
@@ -22,12 +22,12 @@ export function buildGraph({ repos, schema, datasets }) {
     edges.push({ from, to, type, evidence, verified });
   };
 
-  // ---- database, tables, columns
-  addNode('db:shop', 'database', 'Shop database (SQLite)');
+  // ---- database, tables, columns (only when a schema source actually exists)
+  if (schema.tables.length > 0) addNode('db:main', 'database', dbLabel);
   for (const table of schema.tables) {
     const tId = `table:${table.name}`;
     addNode(tId, 'table', table.name, { file: schema.file, line: table.line, columns: table.columns.length });
-    addEdge('db:shop', tId, 'contains', { file: schema.file, line: table.line, snippet: `CREATE TABLE ${table.name}` });
+    addEdge('db:main', tId, 'contains', { file: schema.file, line: table.line, snippet: `CREATE TABLE ${table.name}` });
     for (const col of table.columns) {
       const cId = `column:${table.name}.${col.name}`;
       addNode(cId, 'column', `${table.name}.${col.name}`, {
@@ -53,10 +53,25 @@ export function buildGraph({ repos, schema, datasets }) {
   }
 
   // ---- repos
-  const frontends = repos.filter((r) => r.kind === 'frontend');
-  const backends = repos.filter((r) => r.kind === 'backend');
+  // Classify by content, not by the repo's single kind label: a monorepo
+  // (frontend + backend in one upload) contributes to both layers.
+  const frontends = repos.filter((r) => r.kind === 'frontend' || r.files.some((f) => f.isComponent));
+  const backends = repos.filter((r) => r.kind === 'backend' || (r.endpoints || []).length > 0);
   for (const repo of repos) {
     addNode(`repo:${repo.name}`, 'repo', repo.name, { kind: repo.kind, stack: repo.stack, description: repo.description });
+
+    // API-client functions exist in any repo kind (JS frontends, but also
+    // Python clients — Streamlit UIs, worker scripts — inside backend repos).
+    for (const fn of repo.apiClientFunctions || []) {
+      const id = `apiFunction:${repo.name}/${fn.file}#${fn.name}`;
+      addNode(id, 'apiFunction', `${fn.name}()`, {
+        repo: repo.name,
+        file: `${repo.name}/${fn.file}`,
+        line: fn.line,
+        method: fn.method,
+        path: fn.path,
+      });
+    }
   }
 
   // ---- frontend: components + API client functions
@@ -74,17 +89,6 @@ export function buildGraph({ repos, schema, datasets }) {
         }
       }
     }
-    for (const fn of repo.apiClientFunctions) {
-      const id = `apiFunction:${repo.name}/${fn.file}#${fn.name}`;
-      addNode(id, 'apiFunction', `${fn.name}()`, {
-        repo: repo.name,
-        file: `${repo.name}/${fn.file}`,
-        line: fn.line,
-        method: fn.method,
-        path: fn.path,
-      });
-    }
-
     // component → component (JSX usage) and component → apiFunction (calls)
     for (const file of repo.files) {
       const fromComponents = file.exportedFunctions.filter((f) => /^[A-Z]/.test(f.name) && file.isComponent);
@@ -130,7 +134,7 @@ export function buildGraph({ repos, schema, datasets }) {
   // ---- backend: endpoints, services, repositories, SQL
   for (const repo of backends) {
     for (const ep of repo.endpoints) {
-      const id = endpointId(ep);
+      const id = endpointId(repo.name, ep);
       addNode(id, 'endpoint', `${ep.method} ${ep.path}`, {
         repo: repo.name,
         method: ep.method,
@@ -150,13 +154,25 @@ export function buildGraph({ repos, schema, datasets }) {
       }
     }
 
-    // function nodes for services and repositories
+    // function nodes for services and repositories.
+    // Folder names win when present; for flat Python backends (no services/
+    // directory), any non-route, non-client module with functions becomes the
+    // service layer — so main.py → agent.py → vectorstore.py chains resolve.
+    const endpointFiles = new Set(repo.endpoints.map((e) => e.file));
+    const clientFiles = new Set((repo.apiClientFunctions || []).map((f) => f.file));
+    const layerOf = (file) => {
+      if (/services\//.test(file.path)) return 'serviceFunction';
+      if (/repositories\//.test(file.path)) return 'repositoryFunction';
+      if (
+        file.path.endsWith('.py') &&
+        !endpointFiles.has(file.path) &&
+        !clientFiles.has(file.path) &&
+        file.exportedFunctions.length > 0
+      ) return 'serviceFunction';
+      return null;
+    };
     for (const file of repo.files) {
-      const layer = /services\//.test(file.path)
-        ? 'serviceFunction'
-        : /repositories\//.test(file.path)
-          ? 'repositoryFunction'
-          : null;
+      const layer = layerOf(file);
       if (!layer) continue;
       for (const fn of file.exportedFunctions) {
         addNode(`${layer}:${repo.name}/${file.path}#${fn.name}`, layer, `${fn.name}()`, {
@@ -181,7 +197,7 @@ export function buildGraph({ repos, schema, datasets }) {
           if (!new RegExp(`\\b${name}\\s*\\(`).test(segment)) continue;
           const svcId = findFnNode(nodes, repo.name, targetPath, name, 'serviceFunction');
           if (svcId) {
-            addEdge(endpointId(ep), svcId, 'calls', {
+            addEdge(endpointId(repo.name, ep), svcId, 'calls', {
               file: `${repo.name}/${ep.file}`,
               line: ep.line,
               snippet: `${name}(...) called from ${ep.method} ${ep.rawPath} handler`,
@@ -191,8 +207,8 @@ export function buildGraph({ repos, schema, datasets }) {
       }
     }
 
-    // serviceFunction → repositoryFunction (per-function body analysis)
-    for (const file of repo.files.filter((f) => /services\//.test(f.path))) {
+    // serviceFunction → repositoryFunction/serviceFunction (per-function body analysis)
+    for (const file of repo.files.filter((f) => layerOf(f) === 'serviceFunction')) {
       for (const fn of file.exportedFunctions) {
         const body = bodyOf(file, fn.name);
         if (!body) continue;
@@ -217,13 +233,15 @@ export function buildGraph({ repos, schema, datasets }) {
       }
     }
 
-    // repositoryFunction → table/column via SQL inside the function body
-    for (const file of repo.files.filter((f) => /repositories\//.test(f.path))) {
+    // layered function → table/column via SQL inside the function body
+    // (repositories/ classically, but flat Python service modules embed SQL too)
+    for (const file of repo.files.filter((f) => layerOf(f) !== null && f.sql.length > 0)) {
+      const layer = layerOf(file);
       for (const fn of file.exportedFunctions) {
         const body = bodyOf(file, fn.name);
         if (!body) continue;
         const normBody = body.replace(/\s+/g, ' ');
-        const fromId = `repositoryFunction:${repo.name}/${file.path}#${fn.name}`;
+        const fromId = `${layer}:${repo.name}/${file.path}#${fn.name}`;
         for (const stmt of file.sql) {
           if (!normBody.includes(stmt.statement.slice(0, 60))) continue;
           for (const table of stmt.tables) {
@@ -247,19 +265,31 @@ export function buildGraph({ repos, schema, datasets }) {
     }
   }
 
-  // ---- apiFunction → endpoint (method + normalized path match across repos)
-  for (const fe of frontends) {
-    for (const fn of fe.apiClientFunctions) {
-      const fnId = `apiFunction:${fe.name}/${fn.file}#${fn.name}`;
-      for (const be of backends) {
-        const ep = be.endpoints.find((e) => e.method === fn.method && e.path === fn.path);
-        if (ep) {
-          addEdge(fnId, endpointId(ep), 'requests', {
-            file: `${fe.name}/${fn.file}`,
-            line: fn.line,
-            snippet: `${fn.method} ${fn.rawPath} ⇄ ${be.name} ${ep.method} ${ep.rawPath}`,
-          });
-        }
+  // ---- apiFunction → endpoint (method + normalized path match). Any repo's
+  // client can call any repo's endpoint — including its own (a Streamlit UI
+  // and a FastAPI backend often live in one repository).
+  const requestEdgeSeen = new Set();
+  for (const src of repos) {
+    for (const fn of src.apiClientFunctions || []) {
+      const fnId = `apiFunction:${src.name}/${fn.file}#${fn.name}`;
+      // All repos exposing this METHOD+path are candidates; a same-repo match
+      // wins outright (a client usually talks to its own backend). Otherwise
+      // every candidate is linked — the URL match is the evidence either way.
+      const candidates = [];
+      for (const target of repos) {
+        const ep = (target.endpoints || []).find((e) => e.method === fn.method && e.path === fn.path);
+        if (ep) candidates.push({ target, ep });
+      }
+      const sameRepo = candidates.filter((c) => c.target.name === src.name);
+      for (const { target, ep } of sameRepo.length ? sameRepo : candidates) {
+        const key = `${fnId}→${endpointId(target.name, ep)}`;
+        if (requestEdgeSeen.has(key)) continue;
+        requestEdgeSeen.add(key);
+        addEdge(fnId, endpointId(target.name, ep), 'requests', {
+          file: `${src.name}/${fn.file}`,
+          line: fn.line,
+          snippet: `${fn.method} ${fn.rawPath} ⇄ ${target.name} ${ep.method} ${ep.rawPath}`,
+        });
       }
     }
   }
@@ -267,8 +297,10 @@ export function buildGraph({ repos, schema, datasets }) {
   return { nodes: [...nodes.values()], edges };
 }
 
-function endpointId(ep) {
-  return `endpoint:${ep.method} ${ep.path}`;
+// Repo-scoped: two repos exposing the same METHOD+path (e.g. GET /health)
+// must be distinct nodes, or consumers get cross-wired to the wrong system.
+function endpointId(repoName, ep) {
+  return `endpoint:${repoName}/${ep.method} ${ep.path}`;
 }
 
 function findFnNode(nodes, repoName, filePath, fnName, type) {

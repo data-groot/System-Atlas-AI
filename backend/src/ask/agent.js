@@ -15,9 +15,14 @@ import { availableProviders, GEMINI_MODEL_CHAIN } from './llm.js';
  * deterministic engine when no model is usable.
  */
 
-const SYSTEM_PROMPT = (digest) => `You are Ask Atlas, the agent inside SystemAtlas AI — an engineering intelligence platform that statically indexes repositories, database schemas, and datasets into a verified cross-layer knowledge graph.
+const SYSTEM_PROMPT = (digest, context) => `You are Ask Atlas, the agent inside SystemAtlas AI — an engineering intelligence platform that statically indexes repositories, database schemas, and datasets into a verified cross-layer knowledge graph.
+${context && (context.scope || context.label) ? `
+CURRENT UI CONTEXT — the user is looking at: ${[context.scope, context.label, context.detail].filter(Boolean).join(' · ')}.
+When the question says "this" / "it" / "here", resolve it against this context first.
+` : ''}
 
-You have five analysis tools. PLAN which ones answer the question, call them (multiple tools and repeat calls are fine), then compose the answer.
+You have five analysis tools. PLAN which ones answer the question, call them, then compose the answer.
+Budget: call at most 4 tools total. After that — or as soon as you have enough evidence — STOP calling tools and write your final answer from what you gathered. Never call the same tool with the same input twice.
 
 Grounding rules — non-negotiable:
 - Every claim about the workspace must come from tool output or the digest below. Never invent files, functions, endpoints, tables, columns, or numbers.
@@ -29,7 +34,7 @@ Grounding rules — non-negotiable:
 WORKSPACE DIGEST (already verified, safe to cite):
 ${JSON.stringify(digest)}`;
 
-export async function runAgent(question, history, digest) {
+export async function runAgent(question, history, digest, context = null) {
   // All usable (provider, model) pairs in priority order — an out-of-credits
   // Anthropic account degrades to the Gemini chain, not to templates.
   const candidates = availableProviders().flatMap((provider) =>
@@ -52,20 +57,37 @@ export async function runAgent(question, history, digest) {
       const agent = createReactAgent({
         llm: makeModel(c),
         tools: makeTools(steps),
-        prompt: SYSTEM_PROMPT(digest),
+        prompt: SYSTEM_PROMPT(digest, context),
       });
-      const result = await agent.invoke({ messages }, { recursionLimit: 14 });
+      // Hard cap per candidate so one wedged model can't stall the request.
+      const result = await withTimeout(
+        agent.invoke({ messages }, { recursionLimit: 12 }),
+        90_000,
+        `${c.model} timed out`
+      );
       const last = result.messages[result.messages.length - 1];
       const text = contentToText(last?.content).trim();
       if (!text) throw new Error('empty agent response');
       return { answer: text, composedBy: `${c.model} · LangGraph agent`, steps };
     } catch (err) {
-      console.warn(`Agent failed on ${c.model}: ${String(err.message).slice(0, 160)}`);
-      // Try the next (provider, model) candidate; the caller falls back to the
-      // single-completion path, then to templates, once all are exhausted.
+      const msg = String(err.message);
+      console.warn(`Agent failed on ${c.model}: ${msg.slice(0, 160)}`);
+      // Recursion-limit and timeout failures are behavioral, not availability:
+      // retrying the same loop on another model just multiplies the delay.
+      // Fall back to the single grounded completion instead.
+      if (/Recursion limit|timed out/i.test(msg)) return null;
+      // Availability errors (quota, overload, unknown model) → next candidate.
     }
   }
   return null;
+}
+
+function withTimeout(promise, ms, label) {
+  let timer;
+  return Promise.race([
+    promise.finally(() => clearTimeout(timer)),
+    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(label)), ms); }),
+  ]);
 }
 
 function makeModel({ provider, model }) {

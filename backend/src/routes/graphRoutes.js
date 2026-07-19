@@ -1,0 +1,44 @@
+import { Router } from 'express';
+import { getWorkspace } from '../atlas/workspace.js';
+import { computeFlows } from '../atlas/flows.js';
+import { traceConcept, describePath, tracePathsDown, tracePathsUp } from '../graph/trace.js';
+
+const router = Router();
+
+router.get('/graph', (req, res) => {
+  res.json(getWorkspace().graph);
+});
+
+router.get('/flows', (req, res) => {
+  res.json(computeFlows(getWorkspace()));
+});
+
+router.post('/trace', (req, res) => {
+  const ws = getWorkspace();
+  const { query, nodeId, direction } = req.body || {};
+  if (nodeId) {
+    const node = ws.index.byId.get(nodeId);
+    if (!node) return res.status(404).json({ error: 'Unknown node' });
+    let paths;
+    if (direction === 'up') {
+      // Consumers end at UI components when they exist; Python clients
+      // (Streamlit, scripts) have no component layer — fall back to the
+      // API function callers so the trace isn't reported as empty.
+      paths = tracePathsUp(ws.index, nodeId, ['component']);
+      if (!paths.length) paths = tracePathsUp(ws.index, nodeId, ['apiFunction']);
+    } else {
+      paths = tracePathsDown(ws.index, nodeId, ['column', 'table']);
+    }
+    return res.json({ node, traces: paths.slice(0, 8).map((p) => describePath(ws.index, p)) });
+  }
+  if (!query) return res.status(400).json({ error: 'Provide query or nodeId' });
+  const result = traceConcept(ws.index, query);
+  res.json({
+    fullyVerified: result.fullyVerified,
+    traces: result.paths.slice(0, 6).map((p) => describePath(ws.index, p.path)),
+    uiCandidates: result.uiCandidates,
+    dataCandidates: result.dataCandidates,
+  });
+});
+
+export default router;

@@ -5,9 +5,10 @@ import { getSources } from './workspaceStore.js';
 
 /**
  * Active database resolution:
- *  - default: the demo shop database, rebuilt in memory from schema.sql + seed.sql
+ *  - demo mode default: the demo shop database, rebuilt in memory from schema.sql + seed.sql
  *  - user-connected SQLite file: opened read-only, live queries run against it
  *  - user-connected DDL: schema-only — no live database, queries are unavailable
+ *  - production mode with nothing connected: no database at all (`none`)
  */
 let db = null;
 let activeKey = null;
@@ -16,12 +17,13 @@ function currentConfig() {
   const src = getSources().database;
   if (src?.type === 'sqlite') return { type: 'sqlite', path: src.path, key: `sqlite:${src.path}` };
   if (src?.type === 'ddl') return { type: 'ddl', key: 'ddl' };
+  if (!WORKSPACE.schemaFile) return { type: 'none', key: 'none' };
   return { type: 'demo', key: 'demo' };
 }
 
 export function getDb() {
   const cfg = currentConfig();
-  if (cfg.type === 'ddl') return null;
+  if (cfg.type === 'ddl' || cfg.type === 'none') return null;
   if (db && activeKey === cfg.key) return db;
   closeDb();
 
@@ -56,7 +58,12 @@ export function resetDb() {
 export function runSelect(sql, limit = 200) {
   const d = getDb();
   if (!d) {
-    throw new Error('The connected database source is schema-only (DDL) — live queries are unavailable. Disconnect it to query the demo database, or connect a SQLite file.');
+    const cfg = currentConfig();
+    throw new Error(
+      cfg.type === 'none'
+        ? 'No database is connected. Upload a SQLite file or paste schema DDL from the workspace page first.'
+        : 'The connected database source is schema-only (DDL) — live queries are unavailable. Connect a SQLite file to run queries.'
+    );
   }
   const rows = d.prepare(sql).all();
   return rows.slice(0, limit);
@@ -80,5 +87,6 @@ export function databaseInfo() {
   const cfg = currentConfig();
   if (cfg.type === 'sqlite') return { active: 'sqlite', label: cfg.path, custom: true, liveQueries: true };
   if (cfg.type === 'ddl') return { active: 'ddl', label: getSources().database.name || 'uploaded DDL', custom: true, liveQueries: false };
+  if (cfg.type === 'none') return { active: 'none', label: 'No database connected', custom: false, liveQueries: false };
   return { active: 'demo', label: 'Shop database (demo, SQLite in-memory)', custom: false, liveQueries: true };
 }

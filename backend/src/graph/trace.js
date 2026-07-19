@@ -142,7 +142,12 @@ export function describePath(index, path) {
 
 /** Full request flow for one endpoint: upstream consumers + downstream data access. */
 export function endpointFlow(index, endpointNode) {
-  const up = tracePathsUp(index, endpointNode.id, ['component']);
+  // Consumers end at UI components when they exist; Python clients (Streamlit,
+  // scripts) have no component layer, so fall back to the API function itself.
+  const upToComponents = tracePathsUp(index, endpointNode.id, ['component']);
+  const up = upToComponents.length
+    ? upToComponents
+    : tracePathsUp(index, endpointNode.id, ['apiFunction']);
   const down = tracePathsDown(index, endpointNode.id, ['table']);
   return {
     endpoint: endpointNode,

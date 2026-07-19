@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { DATA_DIR } from '../config.js';
 
 /**
  * Static analysis of a source repository — any language.
@@ -33,8 +34,14 @@ export function indexRepo(repoDir, repoName) {
   const MAX_FILE_BYTES = 512 * 1024;
   const MAX_FILES = 2000;
   const files = [];
+  // Never index SystemAtlas's own runtime data dir (extracted zips, uploads)
+  // from an outer repo — e.g. connecting this project's folder as a source
+  // would otherwise duplicate every extracted repo inside it.
+  const dataDirAbs = path.resolve(DATA_DIR);
+  const repoInsideDataDir = path.resolve(repoDir).startsWith(dataDirAbs);
   walk(repoDir, (absPath) => {
     if (files.length >= MAX_FILES) return;
+    if (!repoInsideDataDir && path.resolve(absPath).startsWith(dataDirAbs)) return;
     const relPath = path.relative(repoDir, absPath).split(path.sep).join('/');
     const lang = LANG_BY_EXT[path.extname(absPath).toLowerCase()];
     if (!lang || SKIP_FILES.test(relPath)) return;
@@ -65,9 +72,12 @@ export function indexRepo(repoDir, repoName) {
     envVars: collectEnvVars(files),
   };
 
-  if (kind === 'frontend') {
-    repo.apiClientFunctions = extractApiClientFunctions(files);
-  }
+  // HTTP clients: JS fetch/axios in frontends, Python requests/httpx anywhere
+  // (a Python "frontend" like Streamlit lives inside backend-kind repos too).
+  repo.apiClientFunctions = [
+    ...(kind === 'frontend' ? extractApiClientFunctions(files) : []),
+    ...extractPythonApiCalls(files),
+  ];
   repo.endpoints = [...extractExpressEndpoints(files), ...extractPythonEndpoints(files)];
   if (repo.endpoints.length && repo.kind === 'service') repo.kind = 'backend';
 
@@ -212,6 +222,11 @@ function resolvePythonImports(files) {
       } else {
         const modPath = imp.from.split('.').join('/');
         candidates = roots.map((r) => r + modPath);
+        // Suffix match: `from agent import …` inside backend/ resolves to
+        // backend/agent.py even though "backend" isn't a known root.
+        for (const [key] of byModulePath) {
+          if (key.endsWith(`/${modPath}`) && !candidates.includes(key)) candidates.push(key);
+        }
       }
       for (const candidate of candidates) {
         const hit = byModulePath.get(candidate);
@@ -238,6 +253,53 @@ function resolvePythonImports(files) {
       }
     }
   }
+}
+
+/**
+ * Python HTTP-client calls: requests/httpx invocations with a literal or
+ * f-string URL. Each call becomes an apiClientFunction (named after the
+ * enclosing `def`) so the graph can match it to an endpoint by method+path —
+ * this is how a Streamlit/CLI frontend gets consumer edges.
+ */
+function extractPythonApiCalls(files) {
+  const fns = [];
+  const seen = new Set();
+  for (const file of files.filter((f) => f.lang === 'python')) {
+    let m;
+    const callRe = /\b(?:requests|httpx|session|client)\.(get|post|put|patch|delete)\(\s*(?:f?["']([^"']+)["']|([A-Z_][A-Z0-9_]*)\s*\+\s*f?["']([^"']+)["'])/g;
+    while ((m = callRe.exec(file.source)) !== null) {
+      const rawUrl = m[2] ?? m[4];
+      const urlPath = pathFromUrl(rawUrl);
+      if (!urlPath) continue;
+      const method = m[1].toUpperCase();
+      const line = lineOf(file.source, m.index);
+      const name = enclosingDef(file.source, m.index) || `${method.toLowerCase()}_${urlPath.split('/').filter(Boolean)[0] || 'root'}`;
+      // Dedupe on the NORMALIZED path — "http://host/health" and
+      // f"{BASE}/health" are the same call target.
+      const key = `${file.path}#${name}#${method} ${normalizePath(urlPath)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      fns.push({ name, file: file.path, line, method, path: normalizePath(urlPath), rawPath: urlPath });
+    }
+  }
+  return fns;
+}
+
+/** Extract the request path from a URL literal: strips scheme://host and leading {VAR} interpolations. */
+function pathFromUrl(url) {
+  let s = String(url);
+  const scheme = s.match(/^https?:\/\/[^/]+(\/.*)?$/);
+  if (scheme) s = scheme[1] || '/';
+  s = s.replace(/^\{[^}]*\}/, ''); // f"{BASE_URL}/chat" → "/chat"
+  if (!s.startsWith('/')) return null;
+  return s.split('?')[0];
+}
+
+/** Name of the `def` enclosing a source index (nearest definition above it). */
+function enclosingDef(source, index) {
+  const before = source.slice(0, index);
+  const defs = [...before.matchAll(/^[ \t]*(?:async\s+)?def\s+(\w+)\s*\(/gm)];
+  return defs.length ? defs[defs.length - 1][1] : null;
 }
 
 // ----------------------------------------------------- generic (other langs)
@@ -309,44 +371,66 @@ function matchFetch(body) {
 
 function extractExpressEndpoints(files) {
   const endpoints = [];
-  const entry = files.find((f) => f.lang === 'js' && /app\s*=\s*express\s*\(\)/.test(f.source));
-  if (!entry) return endpoints;
+  const seenMounts = new Set(); // "file|prefix" — guards cycles and duplicate walks
+  const seenEndpoints = new Set();
 
-  const routerImports = new Map();
-  for (const imp of entry.imports) {
-    if (imp.default && imp.from.startsWith('.')) {
-      routerImports.set(imp.default, resolveImport(entry.path, imp.from));
+  // A repo (or monorepo) can contain several express apps — walk each of them.
+  const entries = files.filter((f) => f.lang === 'js' && /\bapp\s*=\s*express\s*\(\)/.test(f.source));
+  for (const entry of entries) collect(entry, '', [], entry, 1, 0);
+  return endpoints;
+
+  function defaultImports(file) {
+    const map = new Map();
+    for (const imp of file.imports) {
+      if (imp.default && imp.from.startsWith('.')) map.set(imp.default, resolveImport(file.path, imp.from));
     }
+    return map;
   }
 
-  const mountRe = /app\.use\s*\(\s*['"]([^'"]+)['"]\s*,\s*([^)]+)\)/g;
-  let m;
-  while ((m = mountRe.exec(entry.source)) !== null) {
-    const prefix = m[1];
-    const args = m[2].split(',').map((s) => s.trim());
-    const routerVar = args[args.length - 1];
-    const middleware = args.slice(0, -1);
-    const routeFilePath = routerImports.get(routerVar);
-    const routeFile = files.find((f) => f.path === routeFilePath || f.path === `${routeFilePath}.js`);
-    if (!routeFile) continue;
+  /** Record this file's own handlers, then follow app.use/router.use mounts recursively. */
+  function collect(file, prefix, middleware, mountedFrom, mountLine, depth) {
+    const mountKey = `${file.path}|${prefix}`;
+    if (depth > 4 || seenMounts.has(mountKey)) return;
+    seenMounts.add(mountKey);
 
-    const handlerRe = /router\.(get|post|put|patch|delete)\s*\(\s*['"]([^'"]*)['"]/g;
+    const handlerRe = /\b(?:app|router)\.(get|post|put|patch|delete)\s*\(\s*['"]([^'"]*)['"]/g;
     let h;
-    while ((h = handlerRe.exec(routeFile.source)) !== null) {
+    while ((h = handlerRe.exec(file.source)) !== null) {
       const subPath = h[2] === '/' ? '' : h[2];
+      const line = lineOf(file.source, h.index);
+      const key = `${file.path}#${line}#${h[1]} ${normalizePath(`${prefix}${subPath}`)}`;
+      if (seenEndpoints.has(key)) continue;
+      seenEndpoints.add(key);
       endpoints.push({
         method: h[1].toUpperCase(),
         path: normalizePath(`${prefix}${subPath}`),
         rawPath: `${prefix}${subPath || '/'}`,
-        file: routeFile.path,
-        line: lineOf(routeFile.source, h.index),
-        mountFile: entry.path,
-        mountLine: lineOf(entry.source, m.index),
+        file: file.path,
+        line,
+        mountFile: mountedFrom.path,
+        mountLine,
         middleware,
       });
     }
+
+    // Mounts: app.use('/p', mw…, router) and router.use(subRouter) / router.use('/p', subRouter)
+    const imports = defaultImports(file);
+    const mountRe = /\b(?:app|router)\.use\s*\(\s*([^)]+)\)/g;
+    let m;
+    while ((m = mountRe.exec(file.source)) !== null) {
+      const args = m[1].split(',').map((s) => s.trim());
+      let subPrefix = '';
+      if (/^['"]/.test(args[0])) subPrefix = args.shift().slice(1, -1);
+      if (!args.length) continue;
+      const routerVar = args[args.length - 1];
+      const extraMiddleware = args.slice(0, -1);
+      const routeFilePath = imports.get(routerVar);
+      if (!routeFilePath) continue; // not an imported router (e.g. inline middleware)
+      const routeFile = files.find((f) => f.path === routeFilePath || f.path === `${routeFilePath}.js`);
+      if (!routeFile) continue;
+      collect(routeFile, `${prefix}${subPrefix}`, [...middleware, ...extraMiddleware], file, lineOf(file.source, m.index), depth + 1);
+    }
   }
-  return endpoints;
 }
 
 // ----------------------------------------------------------- python endpoints
