@@ -25,6 +25,12 @@ export const DATA_DIR = path.join(ROOT, 'backend', 'data');
 export const MODE = process.env.SYSTEMATLAS_MODE === 'production' ? 'production' : 'demo';
 export const IS_DEMO = MODE === 'demo';
 
+// Authentication mode. Production defaults to Firebase ID-token verification;
+// demo mode defaults to no auth (single local workspace). 'insecure-header'
+// exists only for local isolation testing (see auth/middleware.js).
+export const AUTH_MODE = process.env.SYSTEMATLAS_AUTH || (IS_DEMO ? 'none' : 'firebase');
+export const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || 'systematlas-ai';
+
 // The workspace indexed at startup. `name` is the workspace label shown in
 // the overview heading (not any single source). In demo mode it ships
 // preloaded with the demo Shop Platform sources; in production mode it starts

@@ -1,7 +1,24 @@
+// When auth is enabled, AuthContext registers a provider that returns the
+// current user's ID token; every API call attaches it.
+let tokenProvider = null;
+export function setTokenProvider(fn) {
+  tokenProvider = fn;
+}
+
+async function authHeaders(extra = {}) {
+  const token = tokenProvider ? await tokenProvider() : null;
+  return token ? { ...extra, Authorization: `Bearer ${token}` } : extra;
+}
+
+function failed(res, detail) {
+  if (res.status === 401) window.dispatchEvent(new Event('auth-required'));
+  return new Error(detail);
+}
+
 async function request(method, path, body) {
   const res = await fetch(path, {
     method,
-    headers: { 'Content-Type': 'application/json' },
+    headers: await authHeaders({ 'Content-Type': 'application/json' }),
     body: body ? JSON.stringify(body) : undefined,
   });
   if (!res.ok) {
@@ -10,7 +27,7 @@ async function request(method, path, body) {
       const data = await res.json();
       detail = data.error || detail;
     } catch { /* keep status */ }
-    throw new Error(detail);
+    throw failed(res, detail);
   }
   return res.status === 204 ? null : res.json();
 }
@@ -18,13 +35,13 @@ async function request(method, path, body) {
 async function rawUpload(path, file, contentType) {
   const res = await fetch(path, {
     method: 'POST',
-    headers: { 'Content-Type': contentType },
+    headers: await authHeaders({ 'Content-Type': contentType }),
     body: file,
   });
   if (!res.ok) {
     let detail = `${res.status}`;
     try { detail = (await res.json()).error || detail; } catch { /* keep status */ }
-    throw new Error(detail);
+    throw failed(res, detail);
   }
   return res.json();
 }

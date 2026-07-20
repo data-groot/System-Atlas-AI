@@ -6,8 +6,20 @@ import { getWorkspace, reindexWorkspace } from '../atlas/workspace.js';
 import { indexRepo } from '../indexer/repoIndexer.js';
 import { indexSchemaText } from '../indexer/schemaIndexer.js';
 import { resetDb } from '../store/database.js';
-import { addRepoSource, removeRepoSource, setDatabaseSource, getSources } from '../store/workspaceStore.js';
+import { addRepoSource, removeRepoSource, setDatabaseSource, getSources, userDir } from '../store/workspaceStore.js';
 import { DATA_DIR, MAX_ZIP_MB, MAX_DB_MB, IS_DEMO } from '../config.js';
+
+/** Extraction/upload roots for the current user (legacy shared root kept so
+ * pre-auth demo sources still clean up correctly on removal). */
+const repoRoots = () => [path.join(userDir(), 'repos'), path.join(DATA_DIR, 'repos')];
+const dbRoots = () => [path.join(userDir(), 'databases'), path.join(DATA_DIR, 'databases')];
+
+/** The root that actually contains `p`, or null — guards against deleting
+ * anything outside the current user's space. */
+function containingRoot(roots, p) {
+  const rp = path.resolve(p);
+  return roots.map((r) => path.resolve(r)).find((r) => rp.startsWith(r + path.sep) || rp === r) || null;
+}
 
 const router = Router();
 const NAME_RE = /^[\w][\w .-]{0,63}$/;
@@ -52,7 +64,7 @@ function connectZipBuffer(name, buffer, res) {
   if (!buffer?.length) return res.status(400).json({ error: 'Missing zip content.' });
   if (nameTaken(name)) return res.status(400).json({ error: `A repository named "${name}" already exists in this workspace.` });
 
-  const targetDir = path.join(DATA_DIR, 'repos', name.replace(/[^\w.-]/g, '_'));
+  const targetDir = path.join(userDir(), 'repos', name.replace(/[^\w.-]/g, '_'));
   try {
     const zip = new AdmZip(buffer);
     fs.rmSync(targetDir, { recursive: true, force: true });
@@ -111,12 +123,12 @@ router.post(
 
 router.delete('/sources/repo/:name', (req, res) => {
   const entry = removeRepoSource(req.params.name);
-  // Clean up extracted zips (never user's own folders).
+  // Clean up extracted zips (never local folders connected by path).
   if (entry?.origin === 'zip') {
-    const extractedRoot = path.join(DATA_DIR, 'repos');
-    if (path.resolve(entry.path).startsWith(path.resolve(extractedRoot))) {
-      const topLevel = path.resolve(entry.path).slice(path.resolve(extractedRoot).length + 1).split(path.sep)[0];
-      fs.rmSync(path.join(extractedRoot, topLevel), { recursive: true, force: true });
+    const root = containingRoot(repoRoots(), entry.path);
+    if (root) {
+      const topLevel = path.resolve(entry.path).slice(root.length + 1).split(path.sep)[0];
+      if (topLevel) fs.rmSync(path.join(root, topLevel), { recursive: true, force: true });
     }
   }
   reindexWorkspace();
@@ -142,7 +154,7 @@ router.post(
       });
     }
 
-    const dir = path.join(DATA_DIR, 'databases');
+    const dir = path.join(userDir(), 'databases');
     fs.mkdirSync(dir, { recursive: true });
     const base = rawName.replace(/\.(db|sqlite3?)$/i, '').replace(/[^\w.-]/g, '_') || 'database';
     const filePath = path.join(dir, `${base}.db`);
@@ -219,13 +231,10 @@ router.delete('/sources/database', (req, res) => {
   setDatabaseSource(null);
   resetDb();
   reindexWorkspace();
-  // Uploaded files live under DATA_DIR/databases and go with the source;
-  // never touch files connected by local path.
-  if (current?.uploaded && current.path) {
-    const dbRoot = path.resolve(path.join(DATA_DIR, 'databases'));
-    if (path.resolve(current.path).startsWith(dbRoot)) {
-      try { fs.rmSync(current.path, { force: true }); } catch { /* file may still be closing */ }
-    }
+  // Uploaded files live under the user's databases dir and go with the
+  // source; never touch files connected by local path.
+  if (current?.uploaded && current.path && containingRoot(dbRoots(), current.path)) {
+    try { fs.rmSync(current.path, { force: true }); } catch { /* file may still be closing */ }
   }
   res.status(204).end();
 });

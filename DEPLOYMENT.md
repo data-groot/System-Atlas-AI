@@ -1,10 +1,32 @@
-# SystemAtlas AI — Private/Demo Deployment on Google Cloud Run
+# SystemAtlas AI — Deployment on Google Cloud Run
 
-> **Scope: private/demo deployment only.** This app does not yet have
-> authentication, per-user workspaces, cloud storage for uploads, or LLM rate
-> limiting. Anyone with the URL shares ONE workspace and can see, add, and
-> remove its sources — and uploads are lost whenever the instance restarts
-> (Cloud Run disks are ephemeral). Do not share the URL publicly.
+The app now has **Google sign-in (Firebase Auth) and per-user workspaces**:
+each signed-in user gets a private workspace; nobody can see or touch another
+user's sources. Production mode requires sign-in on every API route.
+
+> Remaining caveats before treating this as a real product: uploads live on
+> the instance's **ephemeral disk** (lost on restart/scale-down — needs GCS),
+> there are **no LLM rate limits/quotas** yet (every visitor's Ask Atlas call
+> bills your key), and Cloud Run caps HTTP/1 request bodies at **32 MiB**.
+> Fine for a review/demo audience; revisit before a broad public launch.
+
+## Firebase Auth setup (one-time, required for production mode)
+
+1. Open https://console.firebase.google.com → **Add project** → select the
+   existing GCP project (`systematlas-ai`). Decline Analytics.
+2. **Build → Authentication → Get started → Sign-in method → Google → Enable.**
+3. **Project settings (gear) → General → Your apps → Web app (</>)** →
+   register (no hosting needed) → copy the `apiKey` from the config snippet.
+4. **Authentication → Settings → Authorized domains** → add your Cloud Run
+   domain (e.g. `systematlas-134802582349.us-central1.run.app`).
+5. Pass the config to the backend as env vars on deploy:
+   `FIREBASE_WEB_API_KEY=<apiKey>` and `FIREBASE_PROJECT_ID=systematlas-ai`.
+   (These are public web config values, not secrets — but keep real LLM keys
+   in Secret Manager.)
+
+Token verification on the backend uses `firebase-admin`, which needs no
+service-account file — on Cloud Run it uses Application Default Credentials
+automatically.
 
 ## 0. Prerequisites
 
@@ -58,9 +80,21 @@ gcloud run deploy systematlas \
   --timeout 300 \
   --max-instances 2 \
   --no-allow-unauthenticated \
-  --set-env-vars SYSTEMATLAS_MODE=production,GEMINI_MODEL=gemini-flash-lite-latest \
+  --set-env-vars SYSTEMATLAS_MODE=production,FIREBASE_PROJECT_ID=systematlas-ai,FIREBASE_WEB_API_KEY=YOUR_FIREBASE_WEB_API_KEY,GEMINI_MODEL=gemini-flash-lite-latest \
   --set-secrets GEMINI_API_KEY=gemini-api-key:latest
 ```
+
+Once Firebase Auth is configured and this revision is live, the service can be
+opened to reviewers — app-level sign-in now protects every workspace API:
+
+```sh
+gcloud run services add-iam-policy-binding systematlas --region us-central1 \
+  --member allUsers --role roles/run.invoker
+```
+
+⚠️ Do NOT run that against a revision built before authentication existed —
+verify first that opening the URL shows the "Continue with Google" screen and
+that `curl $URL/api/sources` returns 401.
 
 Notes:
 - `--no-allow-unauthenticated` keeps it **private**: only Google identities you
@@ -89,7 +123,10 @@ Notes:
 
 | Variable | Required | Value |
 |---|---|---|
-| `SYSTEMATLAS_MODE` | yes | `production` (empty workspace, path-connects disabled) |
+| `SYSTEMATLAS_MODE` | yes | `production` (empty per-user workspaces, sign-in required, path-connects disabled) |
+| `FIREBASE_PROJECT_ID` | production | GCP/Firebase project id (`systematlas-ai`) |
+| `FIREBASE_WEB_API_KEY` | production | Firebase web app apiKey (public value) |
+| `SYSTEMATLAS_AUTH` | optional | defaults: `firebase` in production, `none` in demo. `insecure-header` is for local isolation tests ONLY — never deploy with it |
 | `GEMINI_API_KEY` | for Ask Atlas chat | via Secret Manager (`--set-secrets`) |
 | `ANTHROPIC_API_KEY` | alternative to Gemini | via Secret Manager |
 | `GEMINI_MODEL` | optional | `gemini-flash-lite-latest` |

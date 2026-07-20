@@ -1,16 +1,29 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from '../config.js';
+import { currentUid, safeUid } from '../auth/context.js';
 
 // JSON persistence for user-created things: saved reports, uploaded datasets,
 // and connected sources (repositories + database override).
-const FILE = path.join(DATA_DIR, 'workspace.json');
+//
+// Storage is scoped per authenticated user. The 'demo' uid (local dev / boot)
+// keeps the legacy shared file so existing local workspaces carry over.
+const LEGACY_FILE = path.join(DATA_DIR, 'workspace.json');
+
+/** Root directory for everything a user owns (registry, extracted repos, DBs). */
+export function userDir(uid = currentUid()) {
+  return path.join(DATA_DIR, 'users', safeUid(uid));
+}
+
+function userFile() {
+  return currentUid() === 'demo' ? LEGACY_FILE : path.join(userDir(), 'workspace.json');
+}
 
 const DEFAULTS = { reports: [], uploads: [], sources: { repos: [], database: null } };
 
 function load() {
   try {
-    const state = JSON.parse(fs.readFileSync(FILE, 'utf8'));
+    const state = JSON.parse(fs.readFileSync(userFile(), 'utf8'));
     return {
       ...DEFAULTS,
       ...state,
@@ -22,8 +35,8 @@ function load() {
 }
 
 function save(state) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(FILE, JSON.stringify(state, null, 2));
+  fs.mkdirSync(path.dirname(userFile()), { recursive: true });
+  fs.writeFileSync(userFile(), JSON.stringify(state, null, 2));
 }
 
 // ---- reports

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Routes, Route, NavLink, Link, Navigate, useLocation, useParams } from 'react-router-dom';
 import { AtlasProvider, useAtlas } from './context/AtlasContext.jsx';
+import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import AtlasPanel from './components/AtlasPanel.jsx';
 import { api } from './api.js';
 import OverviewPage from './pages/OverviewPage.jsx';
@@ -63,6 +64,7 @@ function Sidebar() {
 
 function TopBar() {
   const atlas = useAtlas();
+  const auth = useAuth();
   return (
     <header className="topbar">
       <Link to="/" className="brand">
@@ -71,8 +73,48 @@ function TopBar() {
       <span style={{ flex: 1 }} />
       <div className="actions">
         <button className="primary" onClick={() => atlas.setOpen(!atlas.open)}>✦ Ask Atlas</button>
+        {auth.status === 'signed-in' && auth.user && (
+          <div className="user-chip" title={auth.user.email || ''}>
+            {auth.user.photo
+              ? <img className="user-avatar" src={auth.user.photo} alt="" referrerPolicy="no-referrer" />
+              : <span className="user-avatar user-avatar-fallback">{(auth.user.name || auth.user.email || '?')[0]}</span>}
+            <span className="user-name">{auth.user.name || auth.user.email}</span>
+            <button className="ghost" onClick={auth.logout}>Sign out</button>
+          </div>
+        )}
       </div>
     </header>
+  );
+}
+
+/** Full-page sign-in gate shown when the backend requires authentication. */
+function LoginScreen() {
+  const auth = useAuth();
+  const [error, setError] = useState(null);
+  return (
+    <div className="login-screen">
+      <div className="login-card pop-in">
+        <div className="login-logo">🗺</div>
+        <h1>SystemAtlas AI</h1>
+        <p>
+          Index your repositories, databases, and datasets into one evidence-backed
+          knowledge graph — then trace, visualize, and ask questions about your system.
+        </p>
+        <button
+          className="primary login-btn"
+          onClick={async () => {
+            setError(null);
+            try { await auth.login(); } catch (err) { setError(err.message); }
+          }}
+        >
+          Continue with Google
+        </button>
+        {error && <div className="error-box" style={{ marginTop: 12 }}>{error}</div>}
+        <div className="login-foot">
+          Your workspace is private — only you can see the sources you connect.
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -87,6 +129,44 @@ function LegacyDatasetRedirect() {
 }
 
 export default function App() {
+  return (
+    <AuthProvider>
+      <AuthGate />
+    </AuthProvider>
+  );
+}
+
+function AuthGate() {
+  const auth = useAuth();
+  // If any API call comes back 401 (expired session), fall back to the login gate.
+  useEffect(() => {
+    const onAuthRequired = () => auth.logout().catch(() => {});
+    window.addEventListener('auth-required', onAuthRequired);
+    return () => window.removeEventListener('auth-required', onAuthRequired);
+  }, [auth]);
+
+  if (auth.status === 'loading') {
+    return <div className="login-screen"><div className="spinner" /></div>;
+  }
+  if (auth.status === 'unconfigured') {
+    return (
+      <div className="login-screen">
+        <div className="login-card">
+          <h1>Almost there</h1>
+          <p>
+            This deployment requires sign-in, but Firebase Authentication isn't configured yet.
+            Set <code>FIREBASE_WEB_API_KEY</code> (and enable Google sign-in in the Firebase
+            console) — see DEPLOYMENT.md.
+          </p>
+        </div>
+      </div>
+    );
+  }
+  if (auth.status === 'signed-out') return <LoginScreen />;
+  return <Shell />;
+}
+
+function Shell() {
   const location = useLocation();
   return (
     <AtlasProvider>

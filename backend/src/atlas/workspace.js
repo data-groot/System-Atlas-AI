@@ -7,15 +7,28 @@ import { makeGraphIndex } from '../graph/trace.js';
 import { listUploads, getSources } from '../store/workspaceStore.js';
 import { activeDdl, databaseInfo } from '../store/database.js';
 
+import { currentUid } from '../auth/context.js';
+
 /**
- * Indexes the whole workspace at boot (and after source changes) and holds it
+ * Indexes the whole workspace (at boot and after source changes) and holds it
  * in memory: repos, schema, datasets, the knowledge graph, and its index.
- * Sources = the built-in demo system + everything the user connected.
+ * Sources = the built-in demo system (demo mode) + everything the user connected.
+ *
+ * One indexed workspace per user, LRU-capped: graphs are memory-heavy, so we
+ * keep only the most recently active users hot and re-index on return.
  */
-let state = null;
+const MAX_CACHED_WORKSPACES = 8;
+const cache = new Map(); // uid → state (Map preserves insertion order for LRU)
 
 export function getWorkspace() {
-  if (!state) {
+  const uid = currentUid();
+  if (cache.has(uid)) {
+    const hit = cache.get(uid);
+    cache.delete(uid); // refresh LRU position
+    cache.set(uid, hit);
+    return hit;
+  }
+  {
     const startedAt = Date.now();
     const sources = getSources();
     const sourceErrors = [];
@@ -79,7 +92,7 @@ export function getWorkspace() {
     const graph = buildGraph({ repos, schema, datasets, dbLabel: databaseInfo().label.split(' (')[0] });
     const index = makeGraphIndex(graph);
 
-    state = {
+    const state = {
       meta: {
         id: WORKSPACE.id,
         name: WORKSPACE.name,
@@ -94,18 +107,22 @@ export function getWorkspace() {
       graph,
       index,
     };
+    cache.set(uid, state);
+    while (cache.size > MAX_CACHED_WORKSPACES) {
+      cache.delete(cache.keys().next().value); // evict least-recently-used
+    }
     console.log(
-      `Indexed workspace "${WORKSPACE.name}": ${repos.length} repos, ` +
+      `Indexed workspace [${uid}]: ${repos.length} repos, ` +
         `${schema.tables.length} tables, ${datasets.length} datasets, ` +
         `${graph.nodes.length} graph nodes, ${graph.edges.length} edges (${state.meta.indexDurationMs}ms)` +
         (sourceErrors.length ? ` — ${sourceErrors.length} source error(s)` : '')
     );
+    return state;
   }
-  return state;
 }
 
-/** Re-index (after source changes). */
+/** Re-index the current user's workspace (after source changes). */
 export function reindexWorkspace() {
-  state = null;
+  cache.delete(currentUid());
   return getWorkspace();
 }

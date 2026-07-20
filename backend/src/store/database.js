@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { WORKSPACE } from '../config.js';
 import { getSources } from './workspaceStore.js';
+import { currentUid } from '../auth/context.js';
 
 /**
  * Active database resolution:
@@ -10,8 +11,8 @@ import { getSources } from './workspaceStore.js';
  *  - user-connected DDL: schema-only — no live database, queries are unavailable
  *  - production mode with nothing connected: no database at all (`none`)
  */
-let db = null;
-let activeKey = null;
+// One handle per user (their connected SQLite file, or the demo in-memory DB).
+const handles = new Map(); // uid → { db, key }
 
 function currentConfig() {
   const src = getSources().database;
@@ -22,11 +23,14 @@ function currentConfig() {
 }
 
 export function getDb() {
+  const uid = currentUid();
   const cfg = currentConfig();
   if (cfg.type === 'ddl' || cfg.type === 'none') return null;
-  if (db && activeKey === cfg.key) return db;
-  closeDb();
+  const existing = handles.get(uid);
+  if (existing && existing.key === cfg.key) return existing.db;
+  closeDb(uid);
 
+  let db;
   if (cfg.type === 'sqlite') {
     try {
       db = new DatabaseSync(cfg.path, { readOnly: true });
@@ -38,20 +42,20 @@ export function getDb() {
     db.exec(fs.readFileSync(WORKSPACE.schemaFile, 'utf8'));
     db.exec(fs.readFileSync(WORKSPACE.seedFile, 'utf8'));
   }
-  activeKey = cfg.key;
+  handles.set(uid, { db, key: cfg.key });
   return db;
 }
 
-function closeDb() {
-  if (db) {
-    try { db.close(); } catch { /* already closed */ }
-    db = null;
-    activeKey = null;
+function closeDb(uid) {
+  const h = handles.get(uid);
+  if (h) {
+    try { h.db.close(); } catch { /* already closed */ }
+    handles.delete(uid);
   }
 }
 
 export function resetDb() {
-  closeDb();
+  closeDb(currentUid());
 }
 
 /** Run a validated read-only SELECT and return rows (max `limit`). */
