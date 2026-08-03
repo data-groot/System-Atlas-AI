@@ -8,6 +8,8 @@ import {
   buildDetailedModel, buildOverviewModel, relatedSet, edgePath, sourceOf,
   autoCollapseKeys, groupKey,
 } from './flowModel.js';
+import { buildNarration } from './narrate.js';
+import { useNarration } from './useNarration.js';
 
 const MIN_K = 0.25;
 const MAX_K = 2.5;
@@ -42,6 +44,14 @@ export default function ArchitectureFlow({ initialScope = null }) {
   const containerRef = useRef(null);
   const dragRef = useRef(null);
   const atlas = useAtlas();
+  const narration = useNarration();
+
+  const narrate = useCallback(() => {
+    if (narration.speaking) { narration.stop(); return; }
+    narration.speak(buildNarration(graph, sources, scope));
+  }, [narration, graph, sources, scope]);
+  // Stop narrating if the user changes what they're looking at.
+  useEffect(() => { narration.stop(); }, [scope, mode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     Promise.all([api.graph(), api.sources()])
@@ -363,6 +373,12 @@ export default function ArchitectureFlow({ initialScope = null }) {
             title="Toggle flow animation" aria-pressed={animOn}>
             {animOn ? '≋ Motion on' : '– Motion off'}
           </button>
+          {narration.supported && (
+            <button className={narration.speaking ? 'narrate-active' : 'ghost'} onClick={narrate}
+              title="Narrate this architecture aloud" aria-pressed={narration.speaking}>
+              {narration.speaking ? '⏹ Stop' : '🔊 Narrate'}
+            </button>
+          )}
         </div>
       </div>
 

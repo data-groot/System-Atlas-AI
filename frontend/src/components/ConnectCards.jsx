@@ -39,6 +39,20 @@ export function AddRepoCard({ busy, run, mode: appMode = 'demo' }) {
         </div>
       )}
       <input style={{ width: '100%', marginBottom: 8 }} placeholder="Repository name" value={name} onChange={(e) => setName(e.target.value)} />
+
+      <div className="filetype-box">
+        <div className="ft-row">
+          <span className="ft-tier deep">Deep analysis</span>
+          <span className="ft-exts">.js .jsx .ts .tsx .py</span>
+          <span className="ft-note">— tracing, endpoints, call graphs, SQL</span>
+        </div>
+        <div className="ft-row">
+          <span className="ft-tier">Indexed for structure &amp; chat</span>
+          <span className="ft-exts">.go .java .kt .rb .php .cs .rs .c/.cpp .sql .html .css .vue .svelte .md .yml .toml</span>
+        </div>
+        <div className="ft-foot">Anything else (incl. Jupyter <code>.ipynb</code>, binaries, images) is skipped. Zip the source folder — <code>node_modules</code>, <code>.git</code>, <code>dist</code>, <code>build</code>, <code>coverage</code> are ignored automatically.</div>
+      </div>
+
       {mode === 'path' ? (
         <input style={{ width: '100%', marginBottom: 10 }} placeholder="C:\path\to\your\repo" value={path} onChange={(e) => setPath(e.target.value)} />
       ) : (
@@ -52,13 +66,11 @@ export function AddRepoCard({ busy, run, mode: appMode = 'demo' }) {
           {busy ? 'Indexing…' : 'Connect & index'}
         </button>
       </div>
-      <div style={{ color: 'var(--text-muted)', fontSize: 11.5, marginTop: 8, lineHeight: 1.5 }}>
-        Any language. JS/TS and Python get deep analysis incl. tracing; others are indexed for structure, SQL, and chat.
-        {mode === 'zip' && (
-          <> Max zip size: <strong>250&nbsp;MB</strong>. <code>node_modules</code>, <code>.git</code>, <code>dist</code>,{' '}
-          <code>build</code>, and <code>coverage</code> are ignored automatically — excluding them from the zip keeps uploads fast.</>
-        )}
-      </div>
+      {mode === 'zip' && (
+        <div style={{ color: 'var(--text-muted)', fontSize: 11.5, marginTop: 8, lineHeight: 1.5 }}>
+          Tip: upload a <strong>source-only</strong> zip. Very large uploads may be rejected by the host, and excluding dependencies keeps indexing fast.
+        </div>
+      )}
     </div>
   );
 }
