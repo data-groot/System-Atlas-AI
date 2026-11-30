@@ -166,6 +166,7 @@ export default function FlowInspector({
               <button onClick={() => onTrace(node.id, 'up')}>↖ Trace upstream</button>
               <button onClick={() => onTrace(node.id, 'down')}>↘ Trace downstream</button>
               <button className="primary" onClick={() => onTrace(node.id, 'full')}>⇄ Trace full path</button>
+              <button onClick={() => navigate(`/cross/impact?node=${encodeURIComponent(node.id)}`)}>◎ Blast radius</button>
               {node.file && node.repo && <button className="ghost" onClick={() => openSource(node)}>Open source</button>}
               <button className="ghost" onClick={() => onAskAtlas(node)}>✦ Ask Atlas about this node</button>
             </div>

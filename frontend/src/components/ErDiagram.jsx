@@ -4,7 +4,7 @@
  * and click-to-isolate dimming. Edges start at the exact FK column row and
  * point at the referenced table.
  */
-const PALETTE = ['#4ea1ff', '#2fb289', '#d9a13c', '#b18cff', '#54c2e8', '#e07bb0'];
+const PALETTE = ['#2f6fdb', '#0f9a6a', '#c27c00', '#7a5cf0', '#1890b8', '#c2418a'];
 
 export default function ErDiagram({ schema, selected, onSelect }) {
   const tables = schema.tables;
@@ -98,7 +98,7 @@ export default function ErDiagram({ schema, selected, onSelect }) {
         {schema.relationships.map((rel, i) => {
           const geo = edgeGeometry(rel);
           if (!geo) return null;
-          const c = color[rel.toTable] || '#82868f';
+          const c = color[rel.toTable] || '#6b6b6b';
           const dim = selected && rel.fromTable !== selected && rel.toTable !== selected;
           return (
             <g key={i} className={`flow-edge edge-active${dim ? ' edge-dim' : ''}`}>
@@ -123,19 +123,19 @@ export default function ErDiagram({ schema, selected, onSelect }) {
           return (
             <g key={t.name} className="map-node er-table" opacity={dimmed ? 0.22 : 1}
               onClick={() => onSelect(isSel ? null : t.name)}>
-              <rect className="er-box" x={p.x} y={p.y} width={boxW} height={p.h} rx="11" fill="#161a22"
-                stroke={isSel ? c : 'rgba(255,255,255,0.13)'} strokeWidth={isSel ? 1.8 : 1} />
+              <rect className="er-box" x={p.x} y={p.y} width={boxW} height={p.h} rx="11" fill="#ffffff"
+                stroke={isSel ? c : '#0a0a0a'} strokeWidth={isSel ? 1.8 : 1} />
               <rect x={p.x} y={p.y} width={boxW} height={headerH} rx="11" fill={`${c}1f`} />
               <rect x={p.x} y={p.y + headerH - 10} width={boxW} height={10} fill={`${c}1f`} />
               <rect x={p.x} y={p.y + 6} width="4" height={p.h - 12} rx="2" fill={c} opacity="0.9" />
-              <text x={p.x + 14} y={p.y + 20} fill="#f4f5f7" fontSize="13" fontWeight="700"
+              <text x={p.x + 14} y={p.y + 20} fill="#0a0a0a" fontSize="13" fontWeight="700"
                 fontFamily="var(--mono)">{t.name}</text>
               {t.columns.map((col, ci) => (
                 <text key={col.name} x={p.x + 14} y={p.y + headerH + 15 + ci * rowH} fontSize="11.3"
                   fontFamily="var(--mono)"
-                  fill={col.primaryKey ? c : col.name.endsWith('_id') ? '#5fd0a5' : '#c3c6cf'}>
+                  fill={col.primaryKey ? c : col.name.endsWith('_id') ? '#0f9a6a' : '#2b2b2b'}>
                   {col.primaryKey ? '🔑 ' : col.name.endsWith('_id') ? '⇢ ' : ''}{col.name}
-                  <tspan fill="#82868f"> {col.type.toLowerCase()}</tspan>
+                  <tspan fill="#6b6b6b"> {col.type.toLowerCase()}</tspan>
                 </text>
               ))}
             </g>

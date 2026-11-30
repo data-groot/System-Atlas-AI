@@ -1,0 +1,11 @@
+/* End-to-End Flows: keep every long path/endpoint inside its card. */
+.flow-explorer > *, .flow-explorer .grid > *, .flow-explorer .trace-step, .flow-explorer .trace-body { min-width: 0; }
+.flow-explorer code,
+.flow-explorer .mono,
+.flow-explorer .trace-label,
+.flow-explorer .li-title { overflow-wrap: anywhere; word-break: break-word; white-space: normal; }
+/* evidence file:line: plain text that wraps, not a bordered inline chip split across lines */
+.flow-explorer .trace-via .mono { border: 0; padding: 0; background: none; font-size: 11px; }
+.flow-explorer .card { overflow-x: auto; }
+/* single-column (mobile/tablet): the sticky list would sit under the detail card and block taps */
+@media (max-width: 900px) { .flow-explorer .list-pane { position: static; max-height: 45vh; } }

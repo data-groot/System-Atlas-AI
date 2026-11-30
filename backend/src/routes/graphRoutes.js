@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { getWorkspace } from '../atlas/workspace.js';
 import { computeFlows } from '../atlas/flows.js';
 import { traceConcept, describePath, tracePathsDown, tracePathsUp } from '../graph/trace.js';
+import { blastRadius, impactSuggestions } from '../graph/impact.js';
 
 const router = Router();
 
@@ -39,6 +40,19 @@ router.post('/trace', (req, res) => {
     uiCandidates: result.uiCandidates,
     dataCandidates: result.dataCandidates,
   });
+});
+
+// Blast radius: everything that depends on a node (POST: node ids contain '/' and spaces).
+router.post('/impact', (req, res) => {
+  const nodeId = req.body?.nodeId;
+  if (typeof nodeId !== 'string' || !nodeId) return res.status(400).json({ error: 'Provide nodeId' });
+  const result = blastRadius(getWorkspace().index, nodeId);
+  if (!result) return res.status(404).json({ error: 'Unknown node' });
+  res.json(result);
+});
+
+router.get('/impact/suggestions', (req, res) => {
+  res.json(impactSuggestions(getWorkspace().index));
 });
 
 export default router;

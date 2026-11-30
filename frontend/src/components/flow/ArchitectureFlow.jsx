@@ -9,10 +9,14 @@ import {
   autoCollapseKeys, groupKey,
 } from './flowModel.js';
 import { buildNarration } from './narrate.js';
+import './architecture.css';
 import { useNarration } from './useNarration.js';
 
 const MIN_K = 0.25;
 const MAX_K = 2.5;
+// Fit never shrinks below this: 12px labels stay >= ~11px on screen. Bigger
+// graphs are panned (or focused / collapsed), not squeezed into illegibility.
+const READABLE_K = 0.9;
 
 /**
  * Architecture Flow — the interactive system diagram.
@@ -39,6 +43,8 @@ export default function ArchitectureFlow({ initialScope = null }) {
   const [traceBusy, setTraceBusy] = useState(false);
   const [tracePick, setTracePick] = useState(false); // "click a node to trace" state
   const [collapsedGroups, setCollapsedGroups] = useState(() => new Set());
+  const [focusId, setFocusId] = useState(null); // focus mode: show only this node's neighborhood
+  const [fullscreen, setFullscreen] = useState(false);
 
   const [tf, setTf] = useState({ x: 24, y: 16, k: 1 });
   const containerRef = useRef(null);
@@ -80,16 +86,31 @@ export default function ArchitectureFlow({ initialScope = null }) {
     setSelection(null);
   };
 
-  const related = useMemo(() => {
-    if (!detailed || selection?.kind !== 'node') return null;
-    return relatedSet(detailed.edges, selection.id);
-  }, [detailed, selection]);
+  // Focus mode: re-lay out just the focused node's upstream + downstream path.
+  const focusIds = useMemo(() => {
+    if (!detailed || !focusId || !detailed.nodes.some((n) => n.id === focusId)) return null;
+    return relatedSet(detailed.edges, focusId);
+  }, [detailed, focusId]);
+  const view = useMemo(
+    () => (focusIds ? buildDetailedModel(graph, { scope, hiddenStages, hideIsolated, collapsedGroups, onlyIds: focusIds }) : detailed),
+    [focusIds, detailed, graph, scope, hiddenStages, hideIsolated, collapsedGroups]
+  );
 
+  const viewRef = useRef(null);
+  viewRef.current = view;
+
+  const related = useMemo(() => {
+    if (!view || selection?.kind !== 'node') return null;
+    return relatedSet(view.edges, selection.id);
+  }, [view, selection]);
+
+  // Search every node in scope, including members of collapsed groups.
   const searchMatches = useMemo(() => {
-    if (!detailed || search.trim().length < 2) return [];
+    if (!graph || search.trim().length < 2) return [];
     const q = search.toLowerCase();
-    return detailed.nodes.filter((n) => n.label.toLowerCase().includes(q)).slice(0, 8);
-  }, [detailed, search]);
+    return buildDetailedModel(graph, { scope, hiddenStages, hideIsolated }).nodes
+      .filter((n) => n.label.toLowerCase().includes(q)).slice(0, 8);
+  }, [graph, scope, hiddenStages, hideIsolated, search]);
 
   // ------------------------------------------------------- pan & zoom
   useEffect(() => {
@@ -160,18 +181,42 @@ export default function ArchitectureFlow({ initialScope = null }) {
 
   const contentSize = mode === 'overview'
     ? { w: overview?.width || 800, h: overview?.height || 400 }
-    : { w: detailed?.width || 800, h: detailed?.height || 400 };
+    : { w: view?.width || 800, h: view?.height || 400 };
 
+  // Fit to the canvas, but never below READABLE_K: if the graph is bigger
+  // than the canvas at a legible size, anchor it top-left and let the user pan.
   const fit = useCallback(() => {
     const el = containerRef.current;
     if (!el) return;
     const cw = el.clientWidth;
     const ch = el.clientHeight;
-    const k = clamp(Math.min((cw - 40) / contentSize.w, (ch - 40) / contentSize.h, 1.15), MIN_K, MAX_K);
-    setTf({ k, x: (cw - k * contentSize.w) / 2, y: Math.max(10, (ch - k * contentSize.h) / 2) });
-  }, [contentSize.w, contentSize.h]);
+    const k = clamp(Math.min((cw - 40) / contentSize.w, (ch - 40) / contentSize.h, 1.15), READABLE_K, MAX_K);
+    // Overflowing focus view: center on the focused node, not the top-left corner.
+    const anchor = mode === 'detailed' && focusId ? viewRef.current?.nodes.find((n) => n.id === focusId) : null;
+    let x = k * contentSize.w <= cw ? (cw - k * contentSize.w) / 2 : 20;
+    let y = k * contentSize.h <= ch ? Math.max(10, (ch - k * contentSize.h) / 2) : 10;
+    if (anchor && k * contentSize.w > cw) x = cw / 2 - k * (anchor.x + NODE_W / 2);
+    if (anchor && k * contentSize.h > ch) y = ch / 2 - k * (anchor.y + NODE_H / 2);
+    setTf({ k, x, y });
+  }, [contentSize.w, contentSize.h, mode, focusId]);
 
-  useEffect(() => { fit(); }, [mode, scope, fit]);
+  useEffect(() => { fit(); }, [mode, scope, focusId, fit]);
+
+  // Fullscreen via the native API: a fixed overlay would be trapped by the
+  // transformed .page ancestor. Esc exits natively; re-fit on every change.
+  const rootRef = useRef(null);
+  useEffect(() => {
+    const onChange = () => {
+      setFullscreen(document.fullscreenElement === rootRef.current);
+      setTimeout(fit, 60);
+    };
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, [fit]);
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else rootRef.current?.requestFullscreen?.();
+  };
 
   const zoomBy = (factor) => {
     const el = containerRef.current;
@@ -182,6 +227,12 @@ export default function ArchitectureFlow({ initialScope = null }) {
       const k = clamp(t.k * factor, MIN_K, MAX_K);
       return { k, x: px - ((px - t.x) * k) / t.k, y: py - ((py - t.y) * k) / t.k };
     });
+  };
+
+  /** Select a node and focus the canvas on its neighborhood. */
+  const focusNode = (id) => {
+    setSelection({ kind: 'node', id });
+    setFocusId(id);
   };
 
   const centerOn = (node) => {
@@ -247,6 +298,7 @@ export default function ArchitectureFlow({ initialScope = null }) {
     setTrace(null);
     setMode('detailed');
   }
+  const exitFocus = () => { setFocusId(null); setSelection(null); };
 
   // Trace-mode model: path nodes in their detailed positions.
   const traceModel = useMemo(() => {
@@ -275,16 +327,17 @@ export default function ArchitectureFlow({ initialScope = null }) {
 
   const flowEdgeCount = detailed.edges.length;
   const selectedNode = selection?.kind === 'node' ? detailed.byId.get(selection.id) : null;
-  const selectedLaid = selection?.kind === 'node' ? detailed.nodes.find((n) => n.id === selection.id) : null;
+  const selectedLaid = selection?.kind === 'node' ? view.nodes.find((n) => n.id === selection.id) : null;
+  const focusNodeData = focusIds ? detailed.nodes.find((n) => n.id === focusId) : null;
   const inspectorOpen = Boolean(selection) || (mode === 'trace' && trace && !trace.empty);
 
   return (
-    <div className={`flow-root ${animOn ? '' : 'flow-no-anim'}`}>
+    <div ref={rootRef} className={`flow-root ${animOn ? '' : 'flow-no-anim'} ${fullscreen ? 'flow-fullscreen' : ''}`}>
       {/* ------------------------------------------------------ toolbar */}
       <div className="flow-toolbar">
         <label className="flow-scope">
           <span className="flow-scope-label">Viewing:</span>
-          <select value={scope} onChange={(e) => { setScope(e.target.value); setSelection(null); if (mode === 'trace') exitTrace(); }}>
+          <select value={scope} onChange={(e) => { setScope(e.target.value); setSelection(null); setFocusId(null); if (mode === 'trace') exitTrace(); }}>
             <option value="all">All sources</option>
             {(sources || []).filter((s) => s.kind === 'repo').map((s) => (
               <option key={s.id} value={s.id}>⌥ {s.name}</option>
@@ -327,9 +380,9 @@ export default function ArchitectureFlow({ initialScope = null }) {
               {searchMatches.map((n) => (
                 <div key={n.id} className="list-item" onClick={() => {
                   setMode('detailed');
-                  setSelection({ kind: 'node', id: n.id });
                   setSearch('');
-                  centerOn(n);
+                  if (collapsedGroups.has(groupKey(n))) toggleGroup(groupKey(n)); // reveal it first
+                  focusNode(n.id);
                 }}>
                   <div className="li-title">{n.label}</div>
                   <div className="li-sub">{TYPE_LABELS[n.type]} · {n.source}</div>
@@ -364,10 +417,16 @@ export default function ArchitectureFlow({ initialScope = null }) {
           </div>
           <button className="ghost" onClick={() => zoomBy(1.25)} title="Zoom in" aria-label="Zoom in">+</button>
           <button className="ghost" onClick={() => zoomBy(0.8)} title="Zoom out" aria-label="Zoom out">−</button>
-          <button className="ghost" onClick={fit} title="Fit to screen" aria-label="Fit to screen">⤢ Fit</button>
+          <button className="ghost" onClick={fit} title="Fit to screen at a readable size" aria-label="Fit to screen">⤢ Fit</button>
+          {document.fullscreenEnabled && (
+            <button className={fullscreen ? '' : 'ghost'} onClick={toggleFullscreen} aria-pressed={fullscreen}
+              title={fullscreen ? 'Exit full screen (Esc)' : 'Full screen'}>
+              {fullscreen ? '✕ Exit full screen' : '⛶ Full screen'}
+            </button>
+          )}
           <button className="ghost" title="Reset view and filters" onClick={() => {
             setScope(initialScope || 'all'); setHiddenStages(new Set()); setHideIsolated(false);
-            setSelection(null); setTrace(null); setMode(initialScope ? 'detailed' : 'overview');
+            setSelection(null); setFocusId(null); setTrace(null); setMode(initialScope ? 'detailed' : 'overview');
           }}>Reset</button>
           <button className={animOn ? '' : 'ghost'} onClick={() => setAnimOn((v) => !v)}
             title="Toggle flow animation" aria-pressed={animOn}>
@@ -390,6 +449,16 @@ export default function ArchitectureFlow({ initialScope = null }) {
           </span>
           <span style={{ flex: 1 }} />
           <button className="ghost" onClick={() => setTracePick(false)}>× Cancel</button>
+        </div>
+      )}
+      {mode === 'detailed' && focusNodeData && (
+        <div className="flow-focus-bar pop-in">
+          <span className="chip accent">◎ Focus</span>
+          <span className="flow-focus-text">
+            <strong className="mono">{focusNodeData.label}</strong> and its connected path · {view.nodes.length} of {detailed.nodes.length} nodes
+          </span>
+          <span style={{ flex: 1 }} />
+          <button className="primary" onClick={exitFocus}>Show all</button>
         </div>
       )}
       {trace && !trace.empty && mode === 'trace' && (
@@ -417,7 +486,7 @@ export default function ArchitectureFlow({ initialScope = null }) {
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerCancel}
         >
-          {mode === 'detailed' && detailed.nodes.length === 0 && (
+          {mode === 'detailed' && view.nodes.length === 0 && (
             <div className="flow-empty">
               <EmptyState glyph="⬡" title="No nodes match the current filters">
                 <a style={{ cursor: 'pointer' }} onClick={() => { setHiddenStages(new Set()); setHideIsolated(false); setScope('all'); }}>
@@ -426,7 +495,7 @@ export default function ArchitectureFlow({ initialScope = null }) {
               </EmptyState>
             </div>
           )}
-          {mode === 'detailed' && detailed.nodes.length > 0 && flowEdgeCount === 0 && (
+          {mode === 'detailed' && !focusIds && detailed.nodes.length > 0 && flowEdgeCount === 0 && (
             <div className="flow-empty">
               <EmptyState glyph="⬡" title="No architecture relationships discovered">
                 Nodes were indexed, but no verified connections exist between the visible layers.
@@ -443,7 +512,7 @@ export default function ArchitectureFlow({ initialScope = null }) {
                 </marker>
               ))}
               <marker id="arrow-neutral" viewBox="0 0 10 10" refX="8.4" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-                <path d="M 0 1 L 9 5 L 0 9 z" fill="#82868f" />
+                <path d="M 0 1 L 9 5 L 0 9 z" fill="#6b6b6b" />
               </marker>
               {/* Hard guarantee that node text can never spill outside the card. */}
               <clipPath id="node-clip">
@@ -461,7 +530,7 @@ export default function ArchitectureFlow({ initialScope = null }) {
               )}
               {mode === 'detailed' && (
                 <DetailLayer
-                  model={detailed}
+                  model={view}
                   hoverId={hoverId}
                   setHoverId={setHoverId}
                   selection={selection}
@@ -471,7 +540,8 @@ export default function ArchitectureFlow({ initialScope = null }) {
                   onNodeClick={clickGuard((n, isSel) => {
                     if (n.isGroupStub) { toggleGroup(groupKey(n)); return; }
                     if (tracePick) { setTracePick(false); runTrace(n.id, 'full'); return; }
-                    setSelection(isSel ? null : { kind: 'node', id: n.id });
+                    if (isSel) { setSelection(null); return; }
+                    focusNode(n.id);
                   })}
                   onToggleGroup={clickGuard(toggleGroup)}
                 />
@@ -482,8 +552,8 @@ export default function ArchitectureFlow({ initialScope = null }) {
             </g>
           </svg>
 
-          {mode === 'detailed' && detailed.nodes.length > 25 && (
-            <Minimap model={detailed} tf={tf} containerRef={containerRef} setTf={setTf} />
+          {mode === 'detailed' && view.nodes.length > 25 && (
+            <Minimap model={view} tf={tf} containerRef={containerRef} setTf={setTf} />
           )}
         </div>
 
@@ -496,8 +566,9 @@ export default function ArchitectureFlow({ initialScope = null }) {
             detailed={detailed}
             trace={mode === 'trace' ? trace : null}
             onSelectNode={(id) => {
+              if (focusIds && !view.nodes.some((n) => n.id === id)) setFocusId(id); // jump focus to a node outside the current path
               setSelection({ kind: 'node', id });
-              const laid = detailed.nodes.find((n) => n.id === id);
+              const laid = view.nodes.find((n) => n.id === id);
               if (laid) centerOn(laid);
             }}
             onTrace={runTrace}
@@ -523,7 +594,7 @@ export default function ArchitectureFlow({ initialScope = null }) {
           </span>
         ))}
         <span style={{ flex: 1 }} />
-        <span style={{ color: 'var(--text-muted)' }}>drag to pan · scroll to zoom · click background to clear</span>
+        <span style={{ color: 'var(--text-muted)' }}>click a node to focus its path · drag to pan · scroll to zoom</span>
       </div>
     </div>
   );
@@ -532,7 +603,7 @@ export default function ArchitectureFlow({ initialScope = null }) {
 /* ---------------------------------------------------------- overview layer */
 
 function OverviewLayer({ model, onOpenBlock }) {
-  const KIND_COLORS = { frontend: '#3987e5', backend: '#e8b45c', database: '#2aa198', dataset: '#c257a0' };
+  const KIND_COLORS = { frontend: '#2f6fdb', backend: '#c27c00', database: '#2aa198', dataset: '#c257a0' };
   return (
     <>
       {model.edges.map((e, i) => {
@@ -544,25 +615,25 @@ function OverviewLayer({ model, onOpenBlock }) {
         return (
           <g key={i} className="flow-edge edge-active">
             <path d={`M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`}
-              className="flow-edge-line" stroke="#82868f" markerEnd="url(#arrow-neutral)" />
-            <rect x={mx - 46} y={(y1 + y2) / 2 - 21} width="92" height="16" rx="8" fill="#15171c" stroke="rgba(255,255,255,0.1)" />
-            <text x={mx} y={(y1 + y2) / 2 - 9.5} textAnchor="middle" fontSize="9.5" fill="#c3c6cf">{e.label}</text>
+              className="flow-edge-line" stroke="#6b6b6b" markerEnd="url(#arrow-neutral)" />
+            <rect x={mx - 46} y={(y1 + y2) / 2 - 21} width="92" height="16" rx="8" fill="#ffffff" stroke="#0a0a0a" />
+            <text x={mx} y={(y1 + y2) / 2 - 9.5} textAnchor="middle" fontSize="9.5" fill="#2b2b2b">{e.label}</text>
           </g>
         );
       })}
       {model.blocks.map((b) => (
         <g key={b.id} className="map-node" onClick={() => onOpenBlock(b)}>
-          <rect x={b.x} y={b.y} width={b.w} height={b.h} rx="14" fill="#171a20"
+          <rect x={b.x} y={b.y} width={b.w} height={b.h} rx="14" fill="#ffffff"
             stroke={KIND_COLORS[b.kind] || '#666'} strokeOpacity="0.6" strokeWidth="1.4" />
           <rect x={b.x} y={b.y} width="4" height={b.h} rx="2" fill={KIND_COLORS[b.kind] || '#666'} opacity="0.8" />
           <title>{b.label} — {b.sub}</title>
-          <text x={b.x + 18} y={b.y + 28} fill="#f4f5f7" fontSize="14.5" fontWeight="700">{truncate(b.label, 23)}</text>
-          <text x={b.x + 18} y={b.y + 47} fill="#82868f" fontSize="11">{truncate(b.sub, 33)}</text>
-          <text x={b.x + 18} y={b.y + 74} fill="#c3c6cf" fontSize="10.5">
+          <text x={b.x + 18} y={b.y + 28} fill="#0a0a0a" fontSize="14.5" fontWeight="700">{truncate(b.label, 23)}</text>
+          <text x={b.x + 18} y={b.y + 47} fill="#6b6b6b" fontSize="11">{truncate(b.sub, 33)}</text>
+          <text x={b.x + 18} y={b.y + 74} fill="#2b2b2b" fontSize="10.5">
             {truncate(Object.entries(b.facts).filter(([, v]) => v > 0).map(([k, v]) => `${v} ${k}`).join(' · '), 38)}
           </text>
           {b.kind !== 'dataset' && (
-            <text x={b.x + 18} y={b.y + 94} fill="#3987e5" fontSize="10.5" fontWeight="600">Open detailed view →</text>
+            <text x={b.x + 18} y={b.y + 94} fill="#2f6fdb" fontSize="10.5" fontWeight="600">Open detailed view →</text>
           )}
         </g>
       ))}
@@ -581,11 +652,11 @@ function DetailLayer({ model, hoverId, setHoverId, selection, setSelection, rela
       {/* lane backgrounds + headers */}
       {model.stages.map((s) => (
         <g key={s.type}>
-          <rect x={s.x - 12} y={8} width={(s.width || NODE_W) + 24} height={model.height - 8} rx="12" fill="rgba(255,255,255,0.016)" />
+          <rect x={s.x - 12} y={8} width={(s.width || NODE_W) + 24} height={model.height - 8} rx="12" fill="rgba(10,10,10,0.025)" />
           <text x={s.x} y={26} fill={s.color} fontSize="10.5" fontWeight="700" letterSpacing="1.2">
             {s.label.toUpperCase()}
           </text>
-          <text x={s.x + (s.width || NODE_W)} y={26} textAnchor="end" fill="#82868f" fontSize="10">{s.count}</text>
+          <text x={s.x + (s.width || NODE_W)} y={26} textAnchor="end" fill="#6b6b6b" fontSize="10">{s.count}</text>
         </g>
       ))}
 
@@ -593,12 +664,12 @@ function DetailLayer({ model, hoverId, setHoverId, selection, setSelection, rela
       {model.showGroups && (model.groups || []).map((g) => (
         <g key={g.key} className="flow-group" onClick={(e) => { e.stopPropagation(); if (g.collapsible) onToggleGroup(g.key); }}>
           <rect x={g.x} y={g.y} width={g.w} height={g.h} rx="10"
-            fill={g.collapsed ? 'rgba(255,255,255,0.015)' : 'rgba(255,255,255,0.03)'}
+            fill={g.collapsed ? 'rgba(10,10,10,0.02)' : 'rgba(10,10,10,0.04)'}
             stroke={g.color} strokeOpacity="0.16" strokeDasharray={g.collapsed ? '4 4' : 'none'} />
           <text x={g.x + 8} y={g.y + 14} fontSize="9.5" fontWeight="700" fill={g.color} opacity="0.85">
             {g.collapsible ? (g.collapsed ? '▸ ' : '▾ ') : ''}{truncate(g.source, 24).toUpperCase()}
           </text>
-          <text x={g.x + g.w - 8} y={g.y + 14} textAnchor="end" fontSize="9" fill="#82868f">{g.count}</text>
+          <text x={g.x + g.w - 8} y={g.y + 14} textAnchor="end" fontSize="9" fill="#6b6b6b">{g.count}</text>
         </g>
       ))}
 
@@ -617,9 +688,9 @@ function DetailLayer({ model, hoverId, setHoverId, selection, setSelection, rela
         return (
           <g key={i}
             className={`flow-edge ${active ? 'edge-active' : ''} ${dimmed ? 'edge-dim' : ''} ${e.type === 'writes' ? 'edge-writes' : ''}`}>
-            {active && <path d={p.d} className="flow-edge-glow" stroke={stage?.color || '#82868f'} />}
+            {active && <path d={p.d} className="flow-edge-glow" stroke={stage?.color || '#6b6b6b'} />}
             <path d={p.d} className="flow-edge-line"
-              stroke={e.type === 'writes' ? '#ec835a' : stage?.color || '#82868f'}
+              stroke={e.type === 'writes' ? '#ec835a' : stage?.color || '#6b6b6b'}
               markerEnd={`url(#arrow-${stage ? stage.type : 'neutral'})`} />
             <path d={p.d} className="flow-edge-hit"
               onClick={(ev) => { ev.stopPropagation(); setSelection({ kind: 'edge', edge: e }); }} />
@@ -647,7 +718,7 @@ function DetailLayer({ model, hoverId, setHoverId, selection, setSelection, rela
                 <text x="14" y="21" fontSize="12" fontWeight="700" fill={stage.color}>
                   {stage.icon}  {n.count} {stage.label.toLowerCase()}
                 </text>
-                <text x="14" y="37" fontSize="9.8" fill="#82868f">{truncate(`${n.source} · click to expand`, 28)}</text>
+                <text x="14" y="38" fontSize="10.5" fill="#6b6b6b">{truncate(`${n.source} · click to expand`, 28)}</text>
               </g>
             </g>
           );
@@ -661,15 +732,15 @@ function DetailLayer({ model, hoverId, setHoverId, selection, setSelection, rela
             onPointerLeave={() => setHoverId(null)}>
             <title>{n.label} — {shortType(n)} · {n.source}{tracePick ? ' (click to trace)' : ''}</title>
             <rect className="flow-node-box" width={NODE_W} height={NODE_H} rx="11"
-              stroke={isSel ? '#ffffff' : stage.color} strokeOpacity={isSel ? 0.9 : 0.5} strokeWidth={isSel ? 1.8 : 1.1} />
+              stroke={isSel ? '#0a0a0a' : stage.color} strokeOpacity={isSel ? 0.9 : 0.5} strokeWidth={isSel ? 1.8 : 1.1} />
             <g clipPath="url(#node-clip)">
               <rect x="0" y="0" width="4" height={NODE_H} rx="2" fill={stage.color} opacity="0.85" />
               <text x="16" y="20" fontSize="11" fill={stage.color}>{stage.icon}</text>
-              <text x="34" y="21" fontSize="12" fontWeight="600" fill="#f4f5f7"
+              <text x="34" y="21" fontSize="12" fontWeight="600" fill="#0a0a0a"
                 fontFamily={n.type === 'component' ? 'var(--sans)' : 'var(--mono)'}>
                 {truncate(n.label, 20)}
               </text>
-              <text x="34" y="37" fontSize="9.8" fill="#82868f">
+              <text x="34" y="38" fontSize="10.5" fill="#6b6b6b">
                 {truncate(`${shortType(n)} · ${n.source}`, 27)}
               </text>
             </g>
@@ -693,11 +764,11 @@ function TraceLayer({ model, setSelection }) {
         const stage = STAGE_BY_TYPE[b.type];
         return (
           <g key={i} className="flow-edge edge-trace" style={{ animationDelay: `${i * 0.35}s` }}>
-            <path d={p.d} className="flow-edge-glow" stroke={stage?.color || '#82868f'} />
-            <path d={p.d} className="flow-edge-line" stroke={stage?.color || '#82868f'}
+            <path d={p.d} className="flow-edge-glow" stroke={stage?.color || '#6b6b6b'} />
+            <path d={p.d} className="flow-edge-line" stroke={stage?.color || '#6b6b6b'}
               markerEnd={`url(#arrow-${stage ? stage.type : 'neutral'})`} />
-            <rect x={p.mx - 34} y={p.my - 24} width="68" height="16" rx="8" fill="#15171c" stroke="rgba(255,255,255,0.12)" />
-            <text x={p.mx} y={p.my - 12.5} textAnchor="middle" fontSize="9.5" fill="#c3c6cf" fontFamily="var(--mono)">
+            <rect x={p.mx - 34} y={p.my - 24} width="68" height="16" rx="8" fill="#ffffff" stroke="#0a0a0a" />
+            <text x={p.mx} y={p.my - 12.5} textAnchor="middle" fontSize="9.5" fill="#2b2b2b" fontFamily="var(--mono)">
               {e.type}
             </text>
             <path d={p.d} className="flow-edge-hit"
@@ -706,7 +777,7 @@ function TraceLayer({ model, setSelection }) {
         );
       })}
       {model.nodes.map((n) => {
-        const stage = STAGE_BY_TYPE[n.type] || { color: '#82868f', icon: '·' };
+        const stage = STAGE_BY_TYPE[n.type] || { color: '#6b6b6b', icon: '·' };
         return (
           <g key={n.id} className="flow-node trace-node" style={{ animationDelay: `${n.order * 0.35}s` }}
             transform={`translate(${n.x},${n.y})`}
@@ -716,10 +787,10 @@ function TraceLayer({ model, setSelection }) {
               stroke={stage.color} strokeOpacity="0.85" strokeWidth="1.5" />
             <g clipPath="url(#node-clip)">
               <rect x="0" y="0" width="4" height={NODE_H} rx="2" fill={stage.color} opacity="0.9" />
-              <text x="14" y="21" fontSize="12" fontWeight="600" fill="#f4f5f7" fontFamily="var(--mono)">
+              <text x="14" y="21" fontSize="12" fontWeight="600" fill="#0a0a0a" fontFamily="var(--mono)">
                 {truncate(n.label, 18)}
               </text>
-              <text x="14" y="37" fontSize="9.8" fill="#82868f">{truncate(`${shortType(n)} · ${n.source || ''}`, 27)}</text>
+              <text x="14" y="38" fontSize="10.5" fill="#6b6b6b">{truncate(`${shortType(n)} · ${n.source || ''}`, 27)}</text>
             </g>
             <circle cx={NODE_W - 15} cy="15" r="9" fill={stage.color} opacity="0.9" />
             <text x={NODE_W - 15} y="18.5" textAnchor="middle" fontSize="10" fontWeight="700" fill="#0c0d10">{n.order + 1}</text>
@@ -770,7 +841,7 @@ function Minimap({ model, tf, containerRef, setTf }) {
         <rect
           x={clamp(vx, 0, Math.max(0, mw - 4))} y={clamp(vy, 0, Math.max(0, mh - 4))}
           width={Math.min(vw, mw)} height={Math.min(vh, mh)}
-          fill="rgba(255,255,255,0.06)" stroke="#f4f5f7" strokeOpacity="0.7" strokeWidth="1" rx="2" />
+          fill="rgba(10,10,10,0.06)" stroke="#0a0a0a" strokeOpacity="0.7" strokeWidth="1" rx="2" />
       </svg>
     </div>
   );

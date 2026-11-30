@@ -4,7 +4,7 @@ import {
   XAxis, YAxis, CartesianGrid, Tooltip, Legend, ReferenceDot,
 } from 'recharts';
 
-export const SERIES_COLORS = ['#3987e5', '#199e70', '#c98500', '#9085e9', '#e66767'];
+export const SERIES_COLORS = ['#2f6fdb', '#199e70', '#c98500', '#7a5cf0', '#e66767'];
 
 /** Markdown renderer (content originates from our own backend/engine). */
 export function Markdown({ text }) {
@@ -89,7 +89,7 @@ function formatCell(v) {
   return String(v ?? '');
 }
 
-const chartInk = { fill: '#82868f', fontSize: 11.5 };
+const chartInk = { fill: '#6b6b6b', fontSize: 11.5 };
 
 /** Renders a backend chart spec: line/bar with anomaly annotations. */
 export function ChartView({ spec, height = 300 }) {
@@ -99,16 +99,16 @@ export function ChartView({ spec, height = 300 }) {
 
   const common = (
     <>
-      <CartesianGrid stroke="#2c2c2a" vertical={false} />
-      <XAxis dataKey={spec.xKey} tick={chartInk} axisLine={{ stroke: '#383835' }} tickLine={false} interval="preserveStartEnd" minTickGap={26} />
+      <CartesianGrid stroke="#e6e4dc" vertical={false} />
+      <XAxis dataKey={spec.xKey} tick={chartInk} axisLine={{ stroke: '#0a0a0a' }} tickLine={false} interval="preserveStartEnd" minTickGap={26} />
       <YAxis tick={chartInk} axisLine={false} tickLine={false} width={58} tickFormatter={(v) => (typeof v === 'number' ? compact(v) : v)} />
       <Tooltip
-        contentStyle={{ background: '#1c1f26', border: '1px solid rgba(255,255,255,0.18)', borderRadius: 8, fontSize: 12.5 }}
-        labelStyle={{ color: '#ffffff', fontWeight: 600 }}
-        itemStyle={{ color: '#c3c2b7' }}
+        contentStyle={{ background: '#ffffff', border: '2px solid #0a0a0a', borderRadius: 8, fontSize: 12.5 }}
+        labelStyle={{ color: '#0a0a0a', fontWeight: 600 }}
+        itemStyle={{ color: '#2b2b2b' }}
         formatter={(v) => (typeof v === 'number' ? v.toLocaleString('en-US') : v)}
       />
-      {seriesKeys.length > 1 && <Legend wrapperStyle={{ fontSize: 12, color: '#c3c2b7' }} />}
+      {seriesKeys.length > 1 && <Legend wrapperStyle={{ fontSize: 12, color: '#2b2b2b' }} />}
     </>
   );
 
@@ -148,7 +148,7 @@ export function ChartView({ spec, height = 300 }) {
                   y={y}
                   r={5}
                   fill="#d03b3b"
-                  stroke="#1a1a19"
+                  stroke="#0a0a0a"
                   strokeWidth={2}
                   label={{ value: a.label, position: 'top', fill: '#ec835a', fontSize: 11 }}
                 />

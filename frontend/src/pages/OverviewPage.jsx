@@ -1,27 +1,24 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { createPortal } from 'react-dom';
 import { api } from '../api.js';
-import { Loading, ErrorBox, EmptyState } from '../components/shared.jsx';
-import { AddRepoCard, AddDatasetCard, ConnectDatabaseCard } from '../components/ConnectCards.jsx';
+import { Loading, ErrorBox } from '../components/shared.jsx';
+import ConnectSourceModal from '../components/ConnectCards.jsx';
+import WorkspaceBook from '../components/SourceBook.jsx';
+import DeskNotes from '../components/DeskNotes.jsx';
 import { useAtlas } from '../context/AtlasContext.jsx';
 
-const FILTERS = ['All', 'Repositories', 'Databases', 'Datasets'];
-const FILTER_KIND = { Repositories: 'repo', Databases: 'database', Datasets: 'dataset' };
-
 /**
- * Workspace Overview — a system catalog. Answers: what's connected, what type
- * each source is, whether indexing is healthy, what was discovered, and when.
+ * Workspace home: the whole workspace as a book (cover = workspace, chapters =
+ * sources + cross-system tools). Owns connect/remove and their notices.
  */
 export default function OverviewPage() {
   const [catalog, setCatalog] = useState(null);
   const [workspace, setWorkspace] = useState(null);
-  const [filter, setFilter] = useState('All');
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(false);
   const [showConnect, setShowConnect] = useState(false);
   const [confirmTarget, setConfirmTarget] = useState(null); // source pending removal confirmation
-  const navigate = useNavigate();
   const atlas = useAtlas();
 
   const refresh = () =>
@@ -74,139 +71,51 @@ export default function OverviewPage() {
   if (error && !catalog) return <ErrorBox error={error} />;
   if (!catalog || !workspace) return <Loading label="Indexing workspace…" />;
 
-  const sources = catalog.sources.filter((s) => filter === 'All' || s.kind === FILTER_KIND[filter]);
-  const sourcePath = (s) =>
-    s.kind === 'repo' ? `/sources/repo/${encodeURIComponent(s.id)}`
-    : s.kind === 'database' ? '/sources/database'
-    : `/sources/dataset/${encodeURIComponent(s.id)}`;
-
   return (
     <>
-      <div className="catalog-head">
-        <div>
-          <h1 className="page-title">{catalog.workspace}</h1>
-          <p className="page-sub" style={{ marginBottom: 0 }}>
-            {catalog.sources.length} connected sources · Last indexed {timeAgo(catalog.indexedAt)}
-          </p>
-        </div>
-        <button className={showConnect ? 'ghost' : 'primary'} onClick={() => setShowConnect((s) => !s)}>
-          {showConnect ? '× Close' : '+ Connect source'}
-        </button>
+      <div className="book-alerts">
+        {error && !showConnect && <ErrorBox error={error} />}
+        {notice && <div className="notice-box">{notice}</div>}
+        {workspace.meta.sourceErrors?.length > 0 && (
+          <div className="error-box" style={{ marginBottom: 14 }}>
+            {workspace.meta.sourceErrors.map((e, i) => <div key={i}><strong>{e.source}</strong>: {e.error}</div>)}
+          </div>
+        )}
       </div>
 
-      <div className="helper-box">
-        <span className="helper-icon">✦</span>
-        <div>
-          <strong>How this workspace works.</strong> Connect a repository (zip or folder path), upload a CSV
-          dataset, or connect a database — SystemAtlas indexes everything into one evidence-backed knowledge
-          graph. Open any source card to inspect its architecture, endpoints, and data, use the Architecture
-          page to see how systems connect, and ask Ask Atlas (✦, top right) questions about any of it.
-        </div>
+      <div className="desk">
+      <DeskNotes refreshKey={catalog.indexedAt} />
+      <div className="desk-book">
+      <WorkspaceBook
+        catalog={catalog}
+        workspace={workspace}
+        renderFacts={(s) => <SourceFacts s={s} />}
+        onConnect={() => setShowConnect(true)}
+        onAsk={(s) => atlas.openWith({
+          scope: s.kind === 'repo' ? `repo:${s.id}` : s.kind === 'dataset' ? `dataset:${s.id}` : 'database',
+          label: s.name,
+          detail: `${s.kind} source`,
+        })}
+        canRemove={removable}
+        onRemove={setConfirmTarget}
+        busy={busy}
+      />
+      <p className="book-footnote">Last indexed {timeAgo(catalog.indexedAt)}</p>
       </div>
-
-      {error && <ErrorBox error={error} />}
-      {notice && <div className="notice-box">{notice}</div>}
-      {workspace.meta.sourceErrors?.length > 0 && (
-        <div className="error-box" style={{ marginBottom: 14 }}>
-          {workspace.meta.sourceErrors.map((e, i) => <div key={i}><strong>{e.source}</strong>: {e.error}</div>)}
-        </div>
-      )}
+      </div>
 
       {showConnect && (
-        <div className="reveal">
-          <div className="reveal-inner grid cols-3" style={{ margin: '14px 0 4px' }}>
-            <AddRepoCard busy={busy} run={run} mode={catalog.mode} />
-            <AddDatasetCard busy={busy} run={run} />
-            <ConnectDatabaseCard busy={busy} run={run} customConnected={workspace.sources.database.custom} />
-          </div>
-        </div>
+        <ConnectSourceModal
+          onClose={() => setShowConnect(false)}
+          busy={busy}
+          run={run}
+          mode={catalog.mode}
+          customConnected={workspace.sources.database.custom}
+          error={error}
+        />
       )}
 
-      {catalog.sources.length === 0 && !showConnect && (
-        <EmptyState glyph="✦" title="Your workspace is empty">
-          Connect your first source to get started — upload a repository zip, a CSV dataset,
-          or a SQLite database.
-          <div style={{ marginTop: 14 }}>
-            <button className="primary" onClick={() => setShowConnect(true)}>+ Connect source</button>
-          </div>
-        </EmptyState>
-      )}
-
-      <div className="tabs" style={{ marginTop: 16 }}>
-        {FILTERS.map((f) => (
-          <button key={f} className={`tab ${filter === f ? 'active' : ''}`} onClick={() => setFilter(f)}>{f}</button>
-        ))}
-      </div>
-
-      <div className="grid cols-2 stagger">
-        {sources.map((s) => (
-          <div key={`${s.kind}:${s.id}`}
-            className="tile source-card clickable"
-            onClick={() => navigate(sourcePath(s))}>
-            <div className="source-head">
-              <span className={`tile-icon ${s.kind === 'repo' ? 'repo' : s.kind === 'database' ? 'db' : 'data'}`}>
-                {s.kind === 'repo' ? '⌥' : s.kind === 'database' ? '⛁' : '▦'}
-              </span>
-              <span className="source-name">{s.name}</span>
-              <span style={{ flex: 1 }} />
-              {s.health === 'error' && <span className="chip unverified">⚠ index error</span>}
-              {removable(s) && (
-                <button
-                  className="card-remove"
-                  title="Remove source"
-                  aria-label={`Remove source ${s.name}`}
-                  disabled={busy}
-                  onClick={(e) => { e.stopPropagation(); setConfirmTarget(s); }}
-                >✕</button>
-              )}
-            </div>
-
-            {s.kind === 'repo' && (
-              <>
-                <div className="tile-sub" style={{ marginTop: 8 }}>
-                  {s.stack.length ? s.stack.join(' · ') : 'stack not detected'}
-                </div>
-                <div className="catalog-facts">
-                  <Fact label="files" value={s.files} />
-                  <Fact label="components" value={s.components} />
-                  <Fact label="endpoints" value={s.endpoints} />
-                  <Fact label="functions" value={s.functions} />
-                </div>
-              </>
-            )}
-            {s.kind === 'database' && (
-              <>
-                <div className="tile-sub" style={{ marginTop: 8 }}>{s.type}{s.liveQueries ? ' · read-only live queries' : ' · schema-only'}</div>
-                <div className="catalog-facts">
-                  <Fact label="tables" value={s.tables} />
-                  <Fact label="relationships" value={s.relationships} />
-                </div>
-              </>
-            )}
-            {s.kind === 'dataset' && (
-              <>
-                <div className="tile-sub" style={{ marginTop: 8 }}>
-                  {s.columnTypes.number} numeric · {s.columnTypes.date} date · {s.columnTypes.string} categorical
-                </div>
-                <div className="catalog-facts">
-                  <Fact label="rows" value={s.rows.toLocaleString()} />
-                  <Fact label="columns" value={s.columns} />
-                  <Fact label="missing values" value={s.missingValues} />
-                </div>
-              </>
-            )}
-
-            <div className="tile-foot">
-              <span className="chip kind">{s.kind === 'repo' ? s.type : s.kind}</span>
-              {s.origin === 'user' && <span className="chip partial">yours</span>}
-              <span style={{ flex: 1 }} />
-              <span style={{ color: 'var(--text-muted)', fontSize: 11.5 }}>indexed {timeAgo(s.lastIndexed)}</span>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {confirmTarget && (
+      {confirmTarget && createPortal(
         <div className="modal-overlay" onClick={() => setConfirmTarget(null)}>
           <div className="modal-card pop-in" role="dialog" aria-modal="true"
             aria-label={`Remove source ${confirmTarget.name}`} onClick={(e) => e.stopPropagation()}>
@@ -224,8 +133,54 @@ export default function OverviewPage() {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
+    </>
+  );
+}
+
+/** Per-kind stack line + key numbers for a source's book page. */
+function SourceFacts({ s }) {
+  return (
+    <>
+      {s.health === 'error' && <span className="chip unverified">⚠ index error</span>}
+      <Facts s={s} />
+    </>
+  );
+}
+
+function Facts({ s }) {
+  if (s.kind === 'repo') return (
+    <>
+      <div className="tile-sub" style={{ marginTop: 8 }}>{s.stack.length ? s.stack.join(' · ') : 'stack not detected'}</div>
+      <div className="catalog-facts">
+        <Fact label="files" value={s.files} />
+        <Fact label="components" value={s.components} />
+        <Fact label="endpoints" value={s.endpoints} />
+        <Fact label="functions" value={s.functions} />
+      </div>
+    </>
+  );
+  if (s.kind === 'database') return (
+    <>
+      <div className="tile-sub" style={{ marginTop: 8 }}>{s.type}{s.liveQueries ? ' · read-only live queries' : ' · schema-only'}</div>
+      <div className="catalog-facts">
+        <Fact label="tables" value={s.tables} />
+        <Fact label="relationships" value={s.relationships} />
+      </div>
+    </>
+  );
+  return (
+    <>
+      <div className="tile-sub" style={{ marginTop: 8 }}>
+        {s.columnTypes.number} numeric · {s.columnTypes.date} date · {s.columnTypes.string} categorical
+      </div>
+      <div className="catalog-facts">
+        <Fact label="rows" value={s.rows.toLocaleString()} />
+        <Fact label="columns" value={s.columns} />
+        <Fact label="missing values" value={s.missingValues} />
+      </div>
     </>
   );
 }
