@@ -2,6 +2,8 @@
 
 AI-powered engineering intelligence platform: index repositories, databases, and datasets into a single evidence-backed knowledge graph, then explore architecture, trace data across layers, and ask grounded questions in natural language.
 
+**Live app:** https://systematlas-300725924484.us-central1.run.app (sign in with Google — each user gets a private workspace)
+
 > SystemAtlas AI understands repositories, databases, datasets, APIs, and system architecture — letting you explore how a system fits together, trace information from a UI element down to the database column that produces it, and get answers backed by real file-and-line evidence rather than LLM guesses.
 
 ## What it does
