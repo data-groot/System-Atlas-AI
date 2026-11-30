@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../api.js';
-import { TYPE_LABELS, STAGE_BY_TYPE, FLOW_EDGE_TYPES } from './flowModel.js';
+import { TYPE_LABELS, STAGE_BY_TYPE } from './flowModel.js';
 
 const EDGE_EXPLANATIONS = {
   calls: 'Static analysis observed this function being imported and invoked at the evidence location.',

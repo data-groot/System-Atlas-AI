@@ -23,11 +23,7 @@ export default function OverviewPage() {
 
   const refresh = () =>
     Promise.all([api.sources(), api.workspace()])
-      .then(([s, w]) => {
-        setCatalog(s); setWorkspace(w);
-        // Let the sidebar (and anything else showing sources) refetch immediately.
-        window.dispatchEvent(new Event('sources-changed'));
-      })
+      .then(([s, w]) => { setCatalog(s); setWorkspace(w); })
       .catch(setError);
 
   useEffect(() => { refresh(); }, []);

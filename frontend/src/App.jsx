@@ -7,7 +7,6 @@ import CommandPalette from './components/CommandPalette.jsx';
 import Landing, { Spark } from './pages/Landing.jsx';
 import { chapterFor } from './components/SourceBook.jsx';
 import { warp, WarpLayer } from './components/Warp.jsx';
-import { api } from './api.js';
 import OverviewPage from './pages/OverviewPage.jsx';
 import RepoWorkspace from './pages/RepoWorkspace.jsx';
 import DatabaseWorkspace from './pages/DatabaseWorkspace.jsx';
