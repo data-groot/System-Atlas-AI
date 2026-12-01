@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Routes, Route, NavLink, Link, Navigate, useLocation, useParams } from 'react-router-dom';
+import { Routes, Route, Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { AtlasProvider, useAtlas } from './context/AtlasContext.jsx';
-import { AuthProvider, useAuth } from './context/AuthContext.jsx';
+import { AuthProvider, useAuth, GUEST_ENDED_KEY } from './context/AuthContext.jsx';
+import GuestTimer from './components/GuestTimer.jsx';
 import AtlasPanel from './components/AtlasPanel.jsx';
-import { api } from './api.js';
+import CommandPalette from './components/CommandPalette.jsx';
+import Landing, { Spark } from './pages/Landing.jsx';
+import { chapterFor } from './components/SourceBook.jsx';
+import { warp, WarpLayer } from './components/Warp.jsx';
 import OverviewPage from './pages/OverviewPage.jsx';
 import RepoWorkspace from './pages/RepoWorkspace.jsx';
 import DatabaseWorkspace from './pages/DatabaseWorkspace.jsx';
@@ -14,72 +18,39 @@ import CrossSearchPage from './pages/CrossSearchPage.jsx';
 import AskPage from './pages/AskPage.jsx';
 import ReportsPage from './pages/ReportsPage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
+import ImpactPage from './pages/ImpactPage.jsx';
 
-const SOURCE_ICONS = { repo: '⌥', database: '⛁', dataset: '▦' };
-
-function Sidebar() {
-  const [catalog, setCatalog] = useState(null);
-  const location = useLocation();
-
-  // Refresh the source list on navigation and whenever the overview page
-  // signals a connect/remove via the 'sources-changed' event.
-  useEffect(() => {
-    api.sources().then(setCatalog).catch(() => {});
-  }, [location.pathname]);
-  useEffect(() => {
-    const onChange = () => api.sources().then(setCatalog).catch(() => {});
-    window.addEventListener('sources-changed', onChange);
-    return () => window.removeEventListener('sources-changed', onChange);
-  }, []);
-
-  const sourcePath = (s) =>
-    s.kind === 'repo' ? `/sources/repo/${encodeURIComponent(s.id)}`
-    : s.kind === 'database' ? '/sources/database'
-    : `/sources/dataset/${encodeURIComponent(s.id)}`;
-
-  return (
-    <nav className="sidebar">
-      <NavLink to="/" end className="side-link">◈ Overview</NavLink>
-
-      <div className="side-group">Sources</div>
-      {(catalog?.sources || []).map((s) => (
-        <NavLink key={`${s.kind}:${s.id}`} to={sourcePath(s)} className="side-link source">
-          <span className="side-icon">{SOURCE_ICONS[s.kind]}</span>
-          <span className="side-name">{s.kind === 'database' ? s.name.split(' (')[0] : s.name}</span>
-          <span className={`health-dot ${s.health}`} title={s.healthDetail || s.health} />
-        </NavLink>
-      ))}
-
-      <div className="side-group">Cross-system</div>
-      <NavLink to="/cross/architecture" className="side-link">⬡ Architecture Map</NavLink>
-      <NavLink to="/cross/flows" className="side-link">⇄ End-to-End Flows</NavLink>
-      <NavLink to="/cross/search" className="side-link">⌕ Global Search</NavLink>
-
-      <div className="side-group">Workspace</div>
-      <NavLink to="/reports" className="side-link">▤ Reports</NavLink>
-      <NavLink to="/settings" className="side-link">⚙ Settings</NavLink>
-    </nav>
-  );
-}
-
-function TopBar() {
+function TopBar({ onPalette }) {
   const atlas = useAtlas();
   const auth = useAuth();
+  const chapter = chapterFor(useLocation().pathname);
+  const isMac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
   return (
     <header className="topbar">
       <Link to="/" className="brand">
-        <span className="logo">🗺</span> SystemAtlas AI
+        <span className="logo"><Spark size={16} /></span> <span className="brand-text">SystemAtlas</span>
       </Link>
+      {chapter && (
+        <nav className="crumbs-book" aria-label="Breadcrumb">
+          <Link to={chapter.href} className="crumb-book" onClick={(e) => { e.preventDefault(); warp(chapter.href, 'out'); }}>📖 <span>Book</span></Link>
+          <span className="crumb-sep">›</span>
+          <span className="crumb-here">{chapter.title}</span>
+        </nav>
+      )}
+      <button className="cmdk-trigger" aria-label="Search or jump to" onClick={onPalette}>
+        <span className="cmdk-ico" aria-hidden>⌕</span><span className="cmdk-text">Search or jump to…</span><kbd>{isMac ? '⌘' : 'Ctrl'} K</kbd>
+      </button>
       <span style={{ flex: 1 }} />
       <div className="actions">
-        <button className="primary" onClick={() => atlas.setOpen(!atlas.open)}>✦ Ask Atlas</button>
-        {auth.status === 'signed-in' && auth.user && (
+        <button className="primary" onClick={() => atlas.setOpen(!atlas.open)}>✦ <span className="hide-sm">Ask Atlas</span></button>
+        {auth.user?.isGuest && <GuestTimer />}
+        {auth.status === 'signed-in' && auth.user && !auth.user.isGuest && (
           <div className="user-chip" title={auth.user.email || ''}>
             {auth.user.photo
               ? <img className="user-avatar" src={auth.user.photo} alt="" referrerPolicy="no-referrer" />
               : <span className="user-avatar user-avatar-fallback">{(auth.user.name || auth.user.email || '?')[0]}</span>}
             <span className="user-name">{auth.user.name || auth.user.email}</span>
-            <button className="ghost" onClick={auth.logout}>Sign out</button>
+            <button className="ghost signout" onClick={auth.logout}>Sign out</button>
           </div>
         )}
       </div>
@@ -87,34 +58,34 @@ function TopBar() {
   );
 }
 
-/** Full-page sign-in gate shown when the backend requires authentication. */
+/** Signed-out visitors get the public landing page; every CTA starts Google sign-in. */
 function LoginScreen() {
   const auth = useAuth();
   const [error, setError] = useState(null);
+  const [ended] = useState(() => sessionStorage.getItem(GUEST_ENDED_KEY) === '1');
+  const start = async () => {
+    setError(null);
+    try { await auth.login(); } catch (err) { setError(err.message); }
+  };
+  const guest = async () => {
+    setError(null);
+    try { await auth.loginGuest(); } catch (err) { setError(`Couldn't start a guest session: ${err.message}`); }
+  };
   return (
-    <div className="login-screen">
-      <div className="login-card pop-in">
-        <div className="login-logo">🗺</div>
-        <h1>SystemAtlas AI</h1>
-        <p>
-          Index your repositories, databases, and datasets into one evidence-backed
-          knowledge graph — then trace, visualize, and ask questions about your system.
-        </p>
-        <button
-          className="primary login-btn"
-          onClick={async () => {
-            setError(null);
-            try { await auth.login(); } catch (err) { setError(err.message); }
-          }}
-        >
-          Continue with Google
-        </button>
-        {error && <div className="error-box" style={{ marginTop: 12 }}>{error}</div>}
-        <div className="login-foot">
-          Your workspace is private — only you can see the sources you connect.
-        </div>
-      </div>
-    </div>
+    <Landing onStart={start} startLabel="Continue with Google" error={error}
+      onGuest={guest} guest={auth.guestCfg}
+      notice={ended ? 'Your guest session ended and everything in it was deleted. Sign in with Google to keep your work, or start another guest session.' : null} />
+  );
+}
+
+/** Floating button on every feature page: warp back to this page's chapter in the book. */
+function ReturnToBook() {
+  const chapter = chapterFor(useLocation().pathname);
+  if (!chapter) return null;
+  return (
+    <button className="book-return" aria-label="Back to the book" title="Back to the book" onClick={() => warp(chapter.href, 'out')}>
+      <span className="br-icon" aria-hidden>📖</span><span className="br-label">Back to the book</span>
+    </button>
   );
 }
 
@@ -138,6 +109,8 @@ export default function App() {
 
 function AuthGate() {
   const auth = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
   // If any API call comes back 401 (expired session), fall back to the login gate.
   useEffect(() => {
     const onAuthRequired = () => auth.logout().catch(() => {});
@@ -163,16 +136,17 @@ function AuthGate() {
     );
   }
   if (auth.status === 'signed-out') return <LoginScreen />;
+  if (location.pathname === '/welcome') return <Landing signedIn onStart={() => navigate('/')} startLabel="Open my workspace" />;
   return <Shell />;
 }
 
 function Shell() {
   const location = useLocation();
+  const [paletteOpen, setPaletteOpen] = useState(false);
   return (
     <AtlasProvider>
-      <TopBar />
+      <TopBar onPalette={() => setPaletteOpen(true)} />
       <div className="app-shell">
-        <Sidebar />
         <main className="page" key={location.pathname}>
           <Routes>
             <Route path="/" element={<OverviewPage />} />
@@ -182,6 +156,7 @@ function Shell() {
             <Route path="/cross/architecture" element={<CrossArchitecturePage />} />
             <Route path="/cross/flows" element={<CrossFlowsPage />} />
             <Route path="/cross/search" element={<CrossSearchPage />} />
+            <Route path="/cross/impact" element={<ImpactPage />} />
             <Route path="/ask" element={<AskPage />} />
             <Route path="/reports" element={<ReportsPage />} />
             <Route path="/settings" element={<SettingsPage />} />
@@ -197,6 +172,9 @@ function Shell() {
         </main>
       </div>
       <AtlasPanel />
+      <CommandPalette open={paletteOpen} setOpen={setPaletteOpen} />
+      <ReturnToBook />
+      <WarpLayer />
     </AtlasProvider>
   );
 }

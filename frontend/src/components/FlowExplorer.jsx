@@ -2,9 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api.js';
 import { Loading, ErrorBox, TracePath, EmptyState } from './shared.jsx';
 import { useAtlas } from '../context/AtlasContext.jsx';
+import './flowExplorer.css';
 
 // Deterministic per-source accent so each system is easy to tell apart.
-const GROUP_COLORS = ['#8b9cff', '#3fc79a', '#e6b04a', '#e07bb0', '#54c2e8', '#b39dff'];
+const GROUP_COLORS = ['#4f5fe0', '#0f9a6a', '#c27c00', '#c2418a', '#1890b8', '#7a5cf0'];
 function colorFor(name) {
   let h = 0;
   for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
@@ -76,7 +77,7 @@ export default function FlowExplorer({ repoFilter = null }) {
   }
 
   return (
-    <div className="split">
+    <div className="split flow-explorer">
       <div className="list-pane card" style={{ padding: 10 }}>
         <input
           style={{ width: '100%', marginBottom: 6 }}
@@ -118,7 +119,7 @@ export default function FlowExplorer({ repoFilter = null }) {
         })}
       </div>
 
-      <div>
+      <div className="flow-detail-col">
         {flow ? <FlowDetail key={flow.id} flow={flow} atlas={atlas} /> : (
           <div className="empty"><div className="glyph">⇄</div>Select an endpoint.</div>
         )}
@@ -131,6 +132,8 @@ function FlowDetail({ flow, atlas }) {
   const consumer = flow.consumers[0] || [];
   const data = flow.dataAccess[0] || [];
   const chain = [...consumer, ...data.slice(1)];
+  // Side column only when there is something to show; otherwise the path gets the full width.
+  const hasSide = flow.consumers.length > 1 || flow.dataAccess.length > 1;
   const tables = [...new Set(flow.dataAccess.map((c) => c[c.length - 1]?.node.label).filter(Boolean))];
 
   return (
@@ -159,14 +162,14 @@ function FlowDetail({ flow, atlas }) {
         </div>
       </div>
 
-      <div className="grid cols-2">
+      <div className={`grid ${hasSide ? 'cols-2' : ''}`}>
         <div className="card">
           <h3>Full path</h3>
           {chain.length
             ? <TracePath steps={chain} />
             : <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>No verified consumers found for this endpoint.</div>}
         </div>
-        <div>
+        {hasSide && <div>
           {flow.consumers.length > 1 && (
             <div className="card">
               <h3>Other consumers</h3>
@@ -188,7 +191,7 @@ function FlowDetail({ flow, atlas }) {
               ))}
             </div>
           )}
-        </div>
+        </div>}
       </div>
     </div>
   );

@@ -1,4 +1,4 @@
-import { WORKSPACE } from '../config.js';
+import { WORKSPACE, seedSources } from '../config.js';
 import { indexRepo } from '../indexer/repoIndexer.js';
 import { indexSchema, indexSchemaText } from '../indexer/schemaIndexer.js';
 import { indexDatasetFile, indexDatasetText } from '../indexer/datasetIndexer.js';
@@ -7,7 +7,8 @@ import { makeGraphIndex } from '../graph/trace.js';
 import { listUploads, getSources } from '../store/workspaceStore.js';
 import { activeDdl, databaseInfo } from '../store/database.js';
 
-import { currentUid } from '../auth/context.js';
+import { currentUid, isGuestUid } from '../auth/context.js';
+import { onGuestPurge } from '../auth/guest.js';
 
 /**
  * Indexes the whole workspace (at boot and after source changes) and holds it
@@ -19,6 +20,7 @@ import { currentUid } from '../auth/context.js';
  */
 const MAX_CACHED_WORKSPACES = 8;
 const cache = new Map(); // uid → state (Map preserves insertion order for LRU)
+onGuestPurge((uid) => cache.delete(uid));
 
 export function getWorkspace() {
   const uid = currentUid();
@@ -30,13 +32,15 @@ export function getWorkspace() {
   }
   {
     const startedAt = Date.now();
+    const guest = isGuestUid(uid);
+    const seed = seedSources(guest);
     const sources = getSources();
     const sourceErrors = [];
 
     // Repositories: demo + user-connected (each isolated so one bad source
     // doesn't take the workspace down).
     const repoDefs = [
-      ...WORKSPACE.repos.map((r) => ({ ...r, origin: 'demo' })),
+      ...seed.repos.map((r) => ({ ...r, origin: 'demo' })),
       ...sources.repos.map((r) => ({ name: r.name, path: r.path, origin: 'user' })),
     ];
     const repos = [];
@@ -58,8 +62,8 @@ export function getWorkspace() {
       const custom = activeDdl();
       schema = custom
         ? indexSchemaText(custom.ddl, custom.label)
-        : WORKSPACE.schemaFile
-          ? indexSchema(WORKSPACE.schemaFile)
+        : seed.schemaFile
+          ? indexSchema(seed.schemaFile)
           : emptySchema();
       if (custom && schema.tables.length === 0) {
         sourceErrors.push({ source: 'database', error: 'No CREATE TABLE statements could be parsed from the connected source.' });
@@ -67,14 +71,14 @@ export function getWorkspace() {
     } catch (err) {
       sourceErrors.push({ source: 'database', error: err.message });
       try {
-        schema = WORKSPACE.schemaFile ? indexSchema(WORKSPACE.schemaFile) : emptySchema();
+        schema = seed.schemaFile ? indexSchema(seed.schemaFile) : emptySchema();
       } catch {
         schema = emptySchema();
       }
     }
 
     // Datasets: demo + uploads.
-    const datasets = WORKSPACE.datasets.map((d) => {
+    const datasets = seed.datasets.map((d) => {
       const ds = indexDatasetFile(d.file, d.id, d.name);
       ds.origin = 'demo';
       return ds;
@@ -95,7 +99,7 @@ export function getWorkspace() {
     const state = {
       meta: {
         id: WORKSPACE.id,
-        name: WORKSPACE.name,
+        name: guest ? 'Guest Workspace' : WORKSPACE.name,
         description: WORKSPACE.description,
         indexedAt: new Date().toISOString(),
         indexDurationMs: Date.now() - startedAt,

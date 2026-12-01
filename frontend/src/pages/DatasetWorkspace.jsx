@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api.js';
+import { BackToBook } from '../components/SourceBook.jsx';
 import { Loading, ErrorBox, DataTable, ChartView } from '../components/shared.jsx';
 import FindingsList from '../components/FindingsList.jsx';
 import { useAtlas } from '../context/AtlasContext.jsx';
@@ -51,7 +52,7 @@ export default function DatasetWorkspace() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dataset, tab]);
 
-  if (error) return <><Link className="back-link" to="/">← Overview</Link><ErrorBox error={error} /></>;
+  if (error) return <><BackToBook /><ErrorBox error={error} /></>;
   if (!dataset || !stats || !anomalies || !findings) return <Loading label="Profiling dataset…" />;
 
   const dateCol = dataset.columns.find((c) => c.type === 'date');
@@ -60,7 +61,7 @@ export default function DatasetWorkspace() {
 
   return (
     <>
-      <Link className="back-link" to="/">← Overview</Link>
+      <BackToBook />
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
         <h1 className="page-title">{dataset.name}</h1>
         <span className="chip kind">CSV</span>

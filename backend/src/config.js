@@ -35,27 +35,27 @@ export const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || 'systematl
 // the overview heading (not any single source). In demo mode it ships
 // preloaded with the demo Shop Platform sources; in production mode it starts
 // empty and aggregates only what the user connects.
+const DEMO_SOURCES = {
+  repos: [
+    { name: 'shopfront', path: path.join(DEMO_DIR, 'repos', 'shopfront') },
+    { name: 'shop-api', path: path.join(DEMO_DIR, 'repos', 'shop-api') },
+  ],
+  schemaFile: path.join(DEMO_DIR, 'db', 'schema.sql'),
+  seedFile: path.join(DEMO_DIR, 'db', 'seed.sql'),
+  datasets: [
+    { id: 'monthly_sales', name: 'Monthly sales by region', file: path.join(DEMO_DIR, 'data', 'monthly_sales.csv') },
+  ],
+};
+const NO_SOURCES = { repos: [], schemaFile: null, seedFile: null, datasets: [] };
+
+/** Built-in sources for a workspace: demo mode and guest sessions start with the demo system preloaded. */
+export const seedSources = (guest = false) => (IS_DEMO || guest ? DEMO_SOURCES : NO_SOURCES);
+
 export const WORKSPACE = {
   id: 'my-workspace',
   name: 'My Workspace',
   description: 'A unified workspace aggregating every connected repository, database, and dataset into one cross-layer knowledge graph.',
-  repos: IS_DEMO
-    ? [
-        { name: 'shopfront', path: path.join(DEMO_DIR, 'repos', 'shopfront') },
-        { name: 'shop-api', path: path.join(DEMO_DIR, 'repos', 'shop-api') },
-      ]
-    : [],
-  schemaFile: IS_DEMO ? path.join(DEMO_DIR, 'db', 'schema.sql') : null,
-  seedFile: IS_DEMO ? path.join(DEMO_DIR, 'db', 'seed.sql') : null,
-  datasets: IS_DEMO
-    ? [
-        {
-          id: 'monthly_sales',
-          name: 'Monthly sales by region',
-          file: path.join(DEMO_DIR, 'data', 'monthly_sales.csv'),
-        },
-      ]
-    : [],
+  ...seedSources(),
 };
 
 export const PORT = Number(process.env.PORT) || 4000;

@@ -1,0 +1,35 @@
+/* Architecture Flow: focus mode bar + full-screen canvas. */
+
+.flow-focus-bar {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 8px 10px 8px 14px;
+  background: var(--yellow);
+  border: var(--bw) solid var(--ink);
+  border-radius: var(--r-md);
+}
+.flow-focus-text { font-size: 13px; color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
+.flow-focus-text .mono { font-weight: 700; }
+.flow-focus-bar .primary { padding: 6px 16px; }
+
+/* Native fullscreen: the whole flow root (toolbar + canvas + inspector). */
+.flow-root:fullscreen {
+  background: var(--paper);
+  padding: 16px;
+  overflow: auto;
+}
+.flow-root:fullscreen .flow-canvas,
+.flow-root:fullscreen .flow-inspector {
+  height: calc(100vh - 170px);
+  max-height: none;
+}
+.flow-root::backdrop { background: var(--paper); }
+
+/* Stacked layout (<= 980px): flex:1 with a 0 basis collapsed the canvas
+   height in the column direction; keep its declared height instead. */
+@media (max-width: 980px) {
+  .flow-body .flow-canvas { flex: none; }
+}
+/* Phones: the minimap would cover most of the canvas. */
+@media (max-width: 600px) {
+  .flow-canvas .flow-minimap { display: none; }
+}

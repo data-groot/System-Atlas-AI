@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
+import { BackToBook } from '../components/SourceBook.jsx';
 import { Loading, ErrorBox } from '../components/shared.jsx';
 import ArchitectureFlow from '../components/flow/ArchitectureFlow.jsx';
 import FlowExplorer from '../components/FlowExplorer.jsx';
@@ -51,12 +52,12 @@ export default function RepoWorkspace() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [repo, tab]);
 
-  if (error) return <><Link className="back-link" to="/">← Overview</Link><ErrorBox error={error} /></>;
+  if (error) return <><BackToBook /><ErrorBox error={error} /></>;
   if (!repo || !graph || !findings) return <Loading />;
 
   return (
     <>
-      <Link className="back-link" to="/">← Overview</Link>
+      <BackToBook />
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
         <h1 className="page-title">{repo.name}</h1>
         <span className="chip kind">{repo.kind}</span>

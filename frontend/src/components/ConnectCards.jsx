@@ -1,189 +1,238 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { api } from '../api.js';
 
-/** The three "connect a source" forms, shown from the Overview page. */
-export function AddRepoCard({ busy, run, mode: appMode = 'demo' }) {
+const KINDS = [
+  { id: 'repo', icon: '⌥', bg: 'var(--sky)', title: 'Repository', blurb: 'Map code: routes, calls, SQL, data flow.', formats: ['.zip', 'JS/TS', 'Python'] },
+  { id: 'database', icon: '⛁', bg: 'var(--mint)', title: 'Database', blurb: 'Schema, relationships and read-only queries.', formats: ['.db', '.sqlite', 'DDL'] },
+  { id: 'dataset', icon: '▦', bg: 'var(--yellow)', title: 'Dataset', blurb: 'Profile columns, stats and anomalies.', formats: ['.csv'] },
+];
+
+/**
+ * "Connect a source" dialog: pick a source type, then fill a focused form.
+ * `run(action, message)` comes from OverviewPage and resolves true on success.
+ */
+export default function ConnectSourceModal({ onClose, busy, run, mode, customConnected, error }) {
+  const [kind, setKind] = useState(null);
+  const done = () => onClose();
+
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape' && !busy) onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [busy, onClose]);
+
+  const current = KINDS.find((k) => k.id === kind);
+
+  // Portal to <body>: .page keeps a transform from its entrance animation, which
+  // would otherwise trap this fixed overlay inside the page column.
+  return createPortal(
+    <div className="modal-overlay" onMouseDown={() => !busy && onClose()}>
+      <div className="connect-modal" role="dialog" aria-modal="true" aria-label="Connect a source" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="connect-head" style={{ background: current?.bg || 'var(--pink)' }}>
+          {current
+            ? <button className="connect-back" onClick={() => setKind(null)} disabled={busy} aria-label="Back to source types">←</button>
+            : <span className="connect-step">1 / 2</span>}
+          <h2>{current ? `Connect a ${current.title.toLowerCase()}` : 'Connect a source'}</h2>
+          <button className="connect-close" onClick={onClose} disabled={busy} aria-label="Close">✕</button>
+        </div>
+
+        <div className="connect-body">
+          {error && kind && <div className="error-box" style={{ marginBottom: 16 }}>{error}</div>}
+          {!current && (
+            <div className="connect-kinds">
+              {KINDS.map((k, i) => (
+                <button key={k.id} className="connect-kind" style={{ '--bg': k.bg, animationDelay: `${i * 0.06}s` }} onClick={() => setKind(k.id)}>
+                  <span className="connect-kind-icon">{k.icon}</span>
+                  <span className="connect-kind-title">{k.title}</span>
+                  <span className="connect-kind-blurb">{k.blurb}</span>
+                  <span className="connect-kind-formats">{k.formats.map((f) => <code key={f}>{f}</code>)}</span>
+                  <span className="connect-kind-go">Choose →</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {kind === 'repo' && <RepoForm busy={busy} run={run} appMode={mode} onDone={done} />}
+          {kind === 'dataset' && <DatasetForm busy={busy} run={run} onDone={done} />}
+          {kind === 'database' && <DatabaseForm busy={busy} run={run} customConnected={customConnected} onDone={done} />}
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+/* ----------------------------------------------------------------- shared */
+
+/** Hover/focus info bubble: shows on hover or keyboard focus, hides on leave. */
+export function InfoTip({ label = 'More info', children }) {
+  return (
+    <span className="infotip">
+      <button type="button" className="infotip-btn" aria-label={label}>i</button>
+      <span className="infotip-pop" role="tooltip">{children}</span>
+    </span>
+  );
+}
+
+/** Big drag-and-drop target backed by a native file input. */
+function Dropzone({ accept, file, onFile, hint, disabled }) {
+  const [over, setOver] = useState(false);
+  return (
+    <label
+      className={`dropzone${over ? ' over' : ''}${file ? ' has-file' : ''}${disabled ? ' disabled' : ''}`}
+      onDragOver={(e) => { e.preventDefault(); setOver(true); }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => { e.preventDefault(); setOver(false); const f = e.dataTransfer.files?.[0]; if (f && !disabled) onFile(f); }}
+    >
+      <input type="file" accept={accept} disabled={disabled}
+        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onFile(f); }} />
+      <span className="dropzone-icon">{file ? '✓' : '↑'}</span>
+      <span className="dropzone-title">{file ? file.name : <>Drop a file here or <u>browse</u></>}</span>
+      <span className="dropzone-hint">{file ? `${(file.size / 1024 / 1024).toFixed(2)} MB · click to change` : hint}</span>
+    </label>
+  );
+}
+
+function Segmented({ value, onChange, options }) {
+  return (
+    <div className="segmented">
+      {options.map(([v, l]) => (
+        <button key={v} type="button" className={value === v ? 'on' : ''} onClick={() => onChange(v)}>{l}</button>
+      ))}
+    </div>
+  );
+}
+
+function FieldLabel({ children, tip }) {
+  return <div className="field-label">{children}{tip}</div>;
+}
+
+/* -------------------------------------------------------------- repository */
+
+const REPO_TYPES = (
+  <>
+    <span className="ft-row"><span className="ft-tier deep">Deep analysis</span></span>
+    <span className="ft-exts">.js .jsx .ts .tsx .py</span>
+    <span className="ft-note">Tracing, endpoints, call graphs and SQL.</span>
+    <span className="ft-row"><span className="ft-tier">Structure &amp; chat</span></span>
+    <span className="ft-exts">.go .java .kt .rb .php .cs .rs .c/.cpp .sql .html .css .vue .svelte .md .yml .toml</span>
+    <span className="ft-note">Anything else (Jupyter <code>.ipynb</code>, binaries, images) is skipped. <code>node_modules</code>, <code>.git</code>, <code>dist</code>, <code>build</code> and <code>coverage</code> are ignored automatically.</span>
+  </>
+);
+
+function RepoForm({ busy, run, appMode, onDone }) {
   // Hosted mode: server-local folder paths make no sense for public users.
   const allowLocalPath = appMode !== 'production';
-  const [mode, setMode] = useState(allowLocalPath ? 'path' : 'zip');
+  const [mode, setMode] = useState('zip');
   const [name, setName] = useState('');
   const [path, setPath] = useState('');
   const [zipFile, setZipFile] = useState(null);
 
   async function submit() {
-    if (mode === 'path') {
-      const ok = await run(
-        () => api.addRepoPath(name.trim(), path.trim()),
-        (r) => `Repository "${r.name}" connected and indexed (${r.files} files, ${r.kind}).`
-      );
-      if (ok) { setName(''); setPath(''); }
-    } else {
-      if (!zipFile) return;
-      const ok = await run(
-        () => api.addRepoZipBinary(name.trim() || zipFile.name.replace(/\.zip$/i, ''), zipFile),
-        (r) => `Repository "${r.name}" uploaded and indexed (${r.files} files, ${r.kind}).`
-      );
-      if (ok) { setName(''); setZipFile(null); }
-    }
+    const ok = mode === 'path'
+      ? await run(() => api.addRepoPath(name.trim(), path.trim()),
+          (r) => `Repository "${r.name}" connected and indexed (${r.files} files, ${r.kind}).`)
+      : await run(() => api.addRepoZipBinary(name.trim() || zipFile.name.replace(/\.zip$/i, ''), zipFile),
+          (r) => `Repository "${r.name}" uploaded and indexed (${r.files} files, ${r.kind}).`);
+    if (ok) onDone();
   }
-
   const canSubmit = mode === 'path' ? name.trim() && path.trim() : Boolean(zipFile);
 
   return (
-    <div className="card" style={{ marginBottom: 0 }}>
-      <h3>⌥ Add a repository</h3>
-      {allowLocalPath && (
-        <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
-          <button className={mode === 'path' ? '' : 'ghost'} onClick={() => setMode('path')}>Local folder</button>
-          <button className={mode === 'zip' ? '' : 'ghost'} onClick={() => setMode('zip')}>Upload .zip</button>
-        </div>
-      )}
-      <input style={{ width: '100%', marginBottom: 8 }} placeholder="Repository name" value={name} onChange={(e) => setName(e.target.value)} />
+    <div className="connect-form">
+      {allowLocalPath && <Segmented value={mode} onChange={setMode} options={[['zip', 'Upload .zip'], ['path', 'Local folder']]} />}
 
-      <div className="filetype-box">
-        <div className="ft-row">
-          <span className="ft-tier deep">Deep analysis</span>
-          <span className="ft-exts">.js .jsx .ts .tsx .py</span>
-          <span className="ft-note">— tracing, endpoints, call graphs, SQL</span>
-        </div>
-        <div className="ft-row">
-          <span className="ft-tier">Indexed for structure &amp; chat</span>
-          <span className="ft-exts">.go .java .kt .rb .php .cs .rs .c/.cpp .sql .html .css .vue .svelte .md .yml .toml</span>
-        </div>
-        <div className="ft-foot">Anything else (incl. Jupyter <code>.ipynb</code>, binaries, images) is skipped. Zip the source folder — <code>node_modules</code>, <code>.git</code>, <code>dist</code>, <code>build</code>, <code>coverage</code> are ignored automatically.</div>
-      </div>
+      <FieldLabel tip={<InfoTip label="Supported file types">{REPO_TYPES}</InfoTip>}>
+        {mode === 'zip' ? 'Source archive' : 'Folder path'}
+      </FieldLabel>
+      {mode === 'zip'
+        ? <Dropzone accept=".zip" file={zipFile} onFile={setZipFile} disabled={busy} hint="A source-only .zip of your repository" />
+        : <input className="wide" placeholder="C:\path\to\your\repo" value={path} onChange={(e) => setPath(e.target.value)} />}
 
-      {mode === 'path' ? (
-        <input style={{ width: '100%', marginBottom: 10 }} placeholder="C:\path\to\your\repo" value={path} onChange={(e) => setPath(e.target.value)} />
-      ) : (
-        <label className="btn" style={{ display: 'inline-block', marginBottom: 10 }}>
-          {zipFile ? zipFile.name : 'Choose .zip file…'}
-          <input type="file" accept=".zip" style={{ display: 'none' }} onChange={(e) => setZipFile(e.target.files?.[0] || null)} />
-        </label>
-      )}
-      <div>
+      <FieldLabel>Name <span className="optional">{mode === 'zip' ? 'optional' : ''}</span></FieldLabel>
+      <input className="wide" placeholder={zipFile ? zipFile.name.replace(/\.zip$/i, '') : 'my-service'} value={name} onChange={(e) => setName(e.target.value)} />
+
+      <div className="connect-actions">
         <button className="primary" disabled={busy || !canSubmit} onClick={submit}>
-          {busy ? 'Indexing…' : 'Connect & index'}
+          {busy ? <><span className="spinner inline" /> Indexing…</> : 'Connect & index →'}
         </button>
       </div>
-      {mode === 'zip' && (
-        <div style={{ color: 'var(--text-muted)', fontSize: 11.5, marginTop: 8, lineHeight: 1.5 }}>
-          Tip: upload a <strong>source-only</strong> zip. Very large uploads may be rejected by the host, and excluding dependencies keeps indexing fast.
-        </div>
-      )}
     </div>
   );
 }
 
-export function AddDatasetCard({ busy, run }) {
-  async function upload(e) {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+/* ----------------------------------------------------------------- dataset */
+
+function DatasetForm({ busy, run, onDone }) {
+  const [file, setFile] = useState(null);
+  async function submit() {
     const csv = await file.text();
-    await run(
-      () => api.uploadDataset(file.name.replace(/\.csv$/i, ''), csv),
-      `Dataset "${file.name}" uploaded and indexed.`
-    );
+    const ok = await run(() => api.uploadDataset(file.name.replace(/\.csv$/i, ''), csv), `Dataset "${file.name}" uploaded and indexed.`);
+    if (ok) onDone();
   }
-
   return (
-    <div className="card" style={{ marginBottom: 0 }}>
-      <h3>▦ Upload a dataset</h3>
-      <p style={{ color: 'var(--text-muted)', fontSize: 12.5, marginTop: 0 }}>
-        CSV with a header row. Columns are typed and profiled automatically.
-      </p>
-      <label className="btn primary" style={{ display: 'inline-block' }}>
-        {busy ? 'Working…' : 'Choose CSV file…'}
-        <input type="file" accept=".csv" style={{ display: 'none' }} onChange={upload} disabled={busy} />
-      </label>
+    <div className="connect-form">
+      <FieldLabel tip={<InfoTip label="CSV requirements"><span className="ft-note">A CSV with a header row. Columns are typed (number, date, category) and profiled automatically, including missing values and anomalies.</span></InfoTip>}>
+        CSV file
+      </FieldLabel>
+      <Dropzone accept=".csv" file={file} onFile={setFile} disabled={busy} hint="Comma-separated, with a header row" />
+      <div className="connect-actions">
+        <button className="primary" disabled={busy || !file} onClick={submit}>
+          {busy ? <><span className="spinner inline" /> Profiling…</> : 'Upload & profile →'}
+        </button>
+      </div>
     </div>
   );
 }
 
-export function ConnectDatabaseCard({ busy, run, customConnected }) {
+/* ---------------------------------------------------------------- database */
+
+function DatabaseForm({ busy, run, customConnected, onDone }) {
   const [mode, setMode] = useState('upload');
+  const [file, setFile] = useState(null);
   const [ddl, setDdl] = useState('');
   const [ddlName, setDdlName] = useState('');
 
-  // Users upload a SQLite file or paste DDL — no backend-local paths.
-  // Live Postgres/MySQL/Snowflake connections are a future advanced feature
-  // (they require auth, per-user workspaces, and secure credential storage).
-  async function uploadDbFile(e) {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    await run(
-      () => api.uploadDatabaseFile(file.name.replace(/\.(db|sqlite3?)$/i, ''), file),
-      (r) => `Database "${r.name}" uploaded — ${r.tables} tables indexed, read-only live queries enabled.`
-    );
+  async function submit() {
+    const ok = mode === 'upload'
+      ? await run(() => api.uploadDatabaseFile(file.name.replace(/\.(db|sqlite3?)$/i, ''), file),
+          (r) => `Database "${r.name}" uploaded: ${r.tables} tables indexed, read-only live queries enabled.`)
+      : await run(() => api.connectDatabase({ type: 'ddl', ddl, name: ddlName.trim() || 'pasted schema' }),
+          (r) => `Schema connected: ${r.tables} tables indexed (structure only).`);
+    if (ok) onDone();
   }
-
-  async function submitDdl() {
-    const ok = await run(
-      () => api.connectDatabase({ type: 'ddl', ddl, name: ddlName.trim() || 'pasted schema' }),
-      (r) => `Schema connected — ${r.tables} tables indexed (structure only).`
-    );
-    if (ok) { setDdl(''); setDdlName(''); }
-  }
-
-  async function uploadDdlFile(e) {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setDdl(await file.text());
-    setDdlName(file.name);
-  }
+  async function loadSqlFile(f) { setDdl(await f.text()); setDdlName(f.name); }
 
   return (
-    <div className="card" style={{ marginBottom: 0 }}>
-      <h3>⛁ Connect a database</h3>
-      {customConnected && (
-        <p style={{ color: 'var(--warning)', fontSize: 12, marginTop: 0 }}>
-          A custom database is connected — connecting another replaces it.
-        </p>
-      )}
-      <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
-        <button className={mode === 'upload' ? '' : 'ghost'} onClick={() => setMode('upload')}>Upload SQLite file</button>
-        <button className={mode === 'ddl' ? '' : 'ghost'} onClick={() => setMode('ddl')}>Paste schema DDL</button>
-      </div>
+    <div className="connect-form">
+      {customConnected && <div className="connect-warn">A custom database is already connected. Connecting another replaces it.</div>}
+      <Segmented value={mode} onChange={setMode} options={[['upload', 'SQLite file'], ['ddl', 'Schema only (DDL)']]} />
 
       {mode === 'upload' ? (
         <>
-          <div style={{ color: 'var(--text-muted)', fontSize: 11.5, marginBottom: 10, lineHeight: 1.5 }}>
-            Best when you have the data: upload a <code>.db</code>, <code>.sqlite</code>, or <code>.sqlite3</code> file
-            (max <strong>100&nbsp;MB</strong>). It's stored in your workspace and opened <strong>read-only</strong> —
-            tables, relationships, and live queries, never writes.
-          </div>
-          <label className="btn primary" style={{ display: 'inline-block' }}>
-            {busy ? 'Indexing…' : 'Choose database file…'}
-            <input type="file" accept=".db,.sqlite,.sqlite3" style={{ display: 'none' }} onChange={uploadDbFile} disabled={busy} />
-          </label>
+          <FieldLabel tip={<InfoTip label="About SQLite uploads"><span className="ft-note">Upload a <code>.db</code>, <code>.sqlite</code> or <code>.sqlite3</code> file up to 100 MB. It's stored in your workspace and opened <strong>read-only</strong>: tables, relationships and live queries, never writes.<br /><br />Live Postgres, MySQL and Snowflake connections are coming later.</span></InfoTip>}>
+            Database file
+          </FieldLabel>
+          <Dropzone accept=".db,.sqlite,.sqlite3" file={file} onFile={setFile} disabled={busy} hint=".db · .sqlite · .sqlite3, up to 100 MB" />
         </>
       ) : (
         <>
-          <div style={{ color: 'var(--text-muted)', fontSize: 11.5, marginBottom: 8, lineHeight: 1.5 }}>
-            Best when you don't want to upload real data: paste <code>CREATE TABLE</code> statements
-            (or upload a <code>.sql</code> file). You get table structure and relationships —
-            live data queries aren't available in this mode.
-          </div>
-          <textarea rows={3} style={{ width: '100%', marginBottom: 8 }} placeholder="CREATE TABLE …" value={ddl} onChange={(e) => setDdl(e.target.value)} />
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            <button className="primary" disabled={busy || !ddl.trim()} onClick={submitDdl}>
-              {busy ? 'Connecting…' : 'Connect schema'}
-            </button>
-            <label className="btn ghost" style={{ display: 'inline-block' }}>
-              …or upload .sql file
-              <input type="file" accept=".sql,.txt,.ddl" style={{ display: 'none' }} onChange={uploadDdlFile} />
+          <FieldLabel tip={<InfoTip label="About schema-only mode"><span className="ft-note">Paste <code>CREATE TABLE</code> statements when you don't want to upload real data. You get structure and relationships; live queries aren't available in this mode.</span></InfoTip>}>
+            CREATE TABLE statements
+            <label className="link-btn">
+              load .sql file
+              <input type="file" accept=".sql,.txt,.ddl" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) loadSqlFile(f); }} />
             </label>
-          </div>
+          </FieldLabel>
+          <textarea className="wide" rows={7} placeholder={'CREATE TABLE orders (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id)\n);'} value={ddl} onChange={(e) => setDdl(e.target.value)} />
         </>
       )}
-      <div style={{ color: 'var(--text-muted)', fontSize: 11, marginTop: 10 }}>
-        Live Postgres / MySQL / Snowflake connections are coming later — they need authentication and
-        secure credential storage, so the MVP sticks to files.
+
+      <div className="connect-actions">
+        <button className="primary" disabled={busy || (mode === 'upload' ? !file : !ddl.trim())} onClick={submit}>
+          {busy ? <><span className="spinner inline" /> Indexing…</> : mode === 'upload' ? 'Upload & index →' : 'Connect schema →'}
+        </button>
       </div>
     </div>
   );
 }
-

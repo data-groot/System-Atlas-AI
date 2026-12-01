@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api.js';
+import { BackToBook } from '../components/SourceBook.jsx';
 import { Loading, ErrorBox, DataTable, EmptyState } from '../components/shared.jsx';
 import ErDiagram from '../components/ErDiagram.jsx';
 import FindingsList from '../components/FindingsList.jsx';
@@ -59,13 +60,13 @@ export default function DatabaseWorkspace() {
     return map;
   }, [flows]);
 
-  if (error) return <><Link className="back-link" to="/">← Overview</Link><ErrorBox error={error} /></>;
+  if (error) return <><BackToBook /><ErrorBox error={error} /></>;
   if (!schema || !flows || !findings || !dbMeta) return <Loading />;
 
   if (dbMeta.active === 'none') {
     return (
       <>
-        <Link className="back-link" to="/">← Overview</Link>
+        <BackToBook />
         <EmptyState glyph="⛁" title="No database connected">
           Connect one from the workspace page — upload a SQLite file for live read-only queries,
           or paste CREATE TABLE statements for structure-only analysis.
@@ -81,7 +82,7 @@ export default function DatabaseWorkspace() {
 
   return (
     <>
-      <Link className="back-link" to="/">← Overview</Link>
+      <BackToBook />
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
         <h1 className="page-title">{dbMeta.label.split(' (')[0]}</h1>
         <span className="chip kind">{dbMeta.active === 'ddl' ? 'schema-only' : 'SQLite'}</span>

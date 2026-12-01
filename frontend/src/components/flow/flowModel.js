@@ -4,11 +4,11 @@
  */
 
 export const STAGES = [
-  { type: 'component',          label: 'Frontend',       color: '#3987e5', icon: '◈' },
-  { type: 'apiFunction',        label: 'API Client',     color: '#9085e9', icon: 'ƒ' },
-  { type: 'endpoint',           label: 'HTTP Endpoints', color: '#e8b45c', icon: '⇄' },
+  { type: 'component',          label: 'Frontend',       color: '#2f6fdb', icon: '◈' },
+  { type: 'apiFunction',        label: 'API Client',     color: '#7a5cf0', icon: 'ƒ' },
+  { type: 'endpoint',           label: 'HTTP Endpoints', color: '#c27c00', icon: '⇄' },
   { type: 'middleware',         label: 'Middleware',     color: '#ec835a', icon: '🔒' },
-  { type: 'serviceFunction',    label: 'Tools',          color: '#2fb289', icon: '⚙' },
+  { type: 'serviceFunction',    label: 'Tools',          color: '#0f9a6a', icon: '⚙' },
   { type: 'repositoryFunction', label: 'Repositories',   color: '#e66767', icon: '⌸' },
   { type: 'table',              label: 'Database',       color: '#2aa198', icon: '⛁' },
 ];
@@ -50,7 +50,7 @@ export function sourceOf(node) {
  * Column nodes are always collapsed into their parent table (their edges are
  * re-targeted and deduplicated), keeping the canvas readable.
  */
-export function buildDetailedModel(graph, { scope = 'all', hiddenStages = new Set(), hideIsolated = false, collapsedGroups = new Set() } = {}) {
+export function buildDetailedModel(graph, { scope = 'all', hiddenStages = new Set(), hideIsolated = false, collapsedGroups = new Set(), onlyIds = null } = {}) {
   const byId = new Map(graph.nodes.map((n) => [n.id, n]));
 
   // 1. Collapse column:* targets into table:* and dedupe edges.
@@ -144,6 +144,13 @@ export function buildDetailedModel(graph, { scope = 'all', hiddenStages = new Se
     edges = [...bundled.values()];
   }
 
+  // 7. Focus mode: keep only a node's neighborhood (ids are post-collapse),
+  //    re-laid out compactly so it fills the canvas at a readable size.
+  if (onlyIds) {
+    nodes = nodes.filter((n) => onlyIds.has(n.id));
+    edges = edges.filter((e) => onlyIds.has(e.from) && onlyIds.has(e.to));
+  }
+
   return layout(nodes, edges, byId, collapsedGroups);
 }
 
@@ -153,17 +160,18 @@ export function groupKey(n) {
 }
 
 /**
- * Which groups should start collapsed: on busy multi-source canvases,
- * any (lane, source) group with more than 10 nodes.
+ * Which groups should start collapsed: on busy canvases (> 40 nodes), any
+ * (lane, source) group with more than 8 nodes, so one big repo can't turn
+ * the whole map into a wall of tiny cards. Users expand groups on demand.
  */
 export function autoCollapseKeys(graph, { scope = 'all', hiddenStages = new Set() } = {}) {
   const model = buildDetailedModel(graph, { scope, hiddenStages });
-  if (model.nodes.length <= 60) return new Set();
+  if (model.nodes.length <= 40) return new Set();
   const counts = new Map();
   for (const n of model.nodes) {
     counts.set(groupKey(n), (counts.get(groupKey(n)) || 0) + 1);
   }
-  return new Set([...counts.entries()].filter(([, c]) => c > 10).map(([k]) => k));
+  return new Set([...counts.entries()].filter(([, c]) => c > 8).map(([k]) => k));
 }
 
 const GROUP_GAP = 26;   // horizontal gap between source groups inside a lane

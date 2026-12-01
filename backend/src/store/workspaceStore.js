@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from '../config.js';
-import { currentUid, safeUid } from '../auth/context.js';
+import { currentUid, isGuestUid, safeUid } from '../auth/context.js';
+import { guestDir } from '../auth/guest.js';
 
 // JSON persistence for user-created things: saved reports, uploaded datasets,
 // and connected sources (repositories + database override).
@@ -12,6 +13,9 @@ const LEGACY_FILE = path.join(DATA_DIR, 'workspace.json');
 
 /** Root directory for everything a user owns (registry, extracted repos, DBs). */
 export function userDir(uid = currentUid()) {
+  // Guests never touch the data dir: their files live in temp storage and are
+  // deleted with the session (see auth/guest.js).
+  if (isGuestUid(uid)) return guestDir(uid);
   return path.join(DATA_DIR, 'users', safeUid(uid));
 }
 
