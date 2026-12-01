@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { WORKSPACE } from '../config.js';
+import { seedSources } from '../config.js';
 import { getSources } from './workspaceStore.js';
-import { currentUid } from '../auth/context.js';
+import { currentUid, isGuestUid } from '../auth/context.js';
+import { onGuestPurge } from '../auth/guest.js';
 
 /**
  * Active database resolution:
@@ -13,12 +14,13 @@ import { currentUid } from '../auth/context.js';
  */
 // One handle per user (their connected SQLite file, or the demo in-memory DB).
 const handles = new Map(); // uid → { db, key }
+onGuestPurge((uid) => closeDb(uid));
 
 function currentConfig() {
   const src = getSources().database;
   if (src?.type === 'sqlite') return { type: 'sqlite', path: src.path, key: `sqlite:${src.path}` };
   if (src?.type === 'ddl') return { type: 'ddl', key: 'ddl' };
-  if (!WORKSPACE.schemaFile) return { type: 'none', key: 'none' };
+  if (!seedSources(isGuestUid()).schemaFile) return { type: 'none', key: 'none' };
   return { type: 'demo', key: 'demo' };
 }
 
@@ -39,8 +41,9 @@ export function getDb() {
     }
   } else {
     db = new DatabaseSync(':memory:');
-    db.exec(fs.readFileSync(WORKSPACE.schemaFile, 'utf8'));
-    db.exec(fs.readFileSync(WORKSPACE.seedFile, 'utf8'));
+    const seed = seedSources(isGuestUid(uid));
+    db.exec(fs.readFileSync(seed.schemaFile, 'utf8'));
+    db.exec(fs.readFileSync(seed.seedFile, 'utf8'));
   }
   handles.set(uid, { db, key: cfg.key });
   return db;

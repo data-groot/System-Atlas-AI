@@ -1633,3 +1633,21 @@ body:has(.warp.in.exit) .page { animation: arriveIn 0.5s var(--ease) both; }
 .book-return .br-icon { width: 38px; height: 38px; font-size: 18px; }
 .page:not(:has(.desk)) { padding-bottom: 110px; }
 @media (max-width: 560px) { .book-return { padding: 5px; } .book-return .br-icon { width: 34px; height: 34px; } }
+
+/* ============================================================== guest mode */
+
+.guest-pill {
+  display: inline-flex; align-items: center; gap: 8px;
+  border: var(--bw) solid var(--ink); border-radius: 999px; background: var(--yellow);
+  padding: 4px 5px 4px 12px; font-size: 12.5px; white-space: nowrap;
+}
+.guest-pill.urgent { background: #ff9f85; animation: guestPulse 1s ease-in-out infinite; }
+@keyframes guestPulse { 50% { box-shadow: 0 0 0 4px rgba(255, 107, 0, 0.25); } }
+.guest-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink); animation: pulseDot 1.6s ease infinite; }
+.guest-time { font-family: var(--mono); font-weight: 700; font-size: 13.5px; min-width: 38px; }
+.guest-asks { font-family: var(--mono); font-size: 11.5px; border-left: 1.5px solid var(--ink); padding-left: 8px; }
+.guest-signin, .guest-end { padding: 3px 10px; font-size: 11.5px; }
+.guest-signin { background: var(--ink); color: var(--paper); }
+.guest-signin:hover { background: var(--ink); }
+@media (max-width: 900px) { .guest-signin, .guest-asks { display: none; } }
+@media (max-width: 560px) { .guest-pill b { display: none; } .guest-pill { padding-left: 8px; } }

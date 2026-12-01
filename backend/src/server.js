@@ -7,6 +7,7 @@ import { getWorkspace } from './atlas/workspace.js';
 import { getDb } from './store/database.js';
 import { activeProvider } from './ask/llm.js';
 import { PORT, MAX_ZIP_MB, MODE, ROOT } from './config.js';
+import { startGuestSweeper } from './auth/guest.js';
 
 const app = express();
 
@@ -46,6 +47,7 @@ app.use((err, req, res, next) => {
 // is fast and indexing errors surface at boot.
 getDb();
 getWorkspace();
+startGuestSweeper();
 
 app.listen(PORT, () => {
   console.log(`SystemAtlas backend listening on http://localhost:${PORT} (mode: ${MODE})`);

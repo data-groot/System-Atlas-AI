@@ -328,3 +328,21 @@
   .lp-reveal, .lp-rise { opacity: 1 !important; transform: none !important; }
   .lp-marquee-track { animation: none; }
 }
+
+/* guest mode entry on the hero */
+.lp-guest { margin-top: 22px; max-width: 520px; }
+.lp-guest-btn {
+  display: inline-flex; align-items: center; gap: 10px;
+  background: #fff; color: var(--ink); border: 1px solid var(--ink); border-radius: 999px;
+  height: 52px; padding: 0 24px; font-size: 16px; font-weight: 600; cursor: pointer;
+  box-shadow: 4px 5px 0 var(--ink) !important;
+  transition: transform 0.15s var(--ease), box-shadow 0.15s var(--ease) !important;
+}
+.lp .lp-guest-btn:hover { background: var(--yellow); transform: translate(-2px, -2px); box-shadow: 6px 7px 0 var(--ink) !important; }
+.lp-guest-clock { font-size: 18px; }
+.lp-guest-note { margin: 12px 0 0; font-size: 12.5px; line-height: 1.55; color: var(--text-secondary); }
+.lp-notice { margin-bottom: 18px; border: 1px solid var(--ink); background: var(--mint); padding: 10px 14px; max-width: 520px; font-size: 14px; }
+
+/* hero copy always sits above the decorative grid */
+.lp-hero-copy { position: relative; z-index: 2; }
+.lp-hero-copy .lp-lead { max-width: 470px; }

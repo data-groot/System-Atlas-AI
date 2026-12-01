@@ -10,7 +10,9 @@ async function authHeaders(extra = {}) {
   return token ? { ...extra, Authorization: `Bearer ${token}` } : extra;
 }
 
-function failed(res, detail) {
+function failed(res, detail, code) {
+  // An ended guest session gets explained on the landing page, not just bounced.
+  if (code === 'guest_expired') sessionStorage.setItem('sa-guest-ended', '1');
   if (res.status === 401) window.dispatchEvent(new Event('auth-required'));
   return new Error(detail);
 }
@@ -23,11 +25,13 @@ async function request(method, path, body) {
   });
   if (!res.ok) {
     let detail = `${res.status}`;
+    let code;
     try {
       const data = await res.json();
       detail = data.error || detail;
+      code = data.code;
     } catch { /* keep status */ }
-    throw failed(res, detail);
+    throw failed(res, detail, code);
   }
   return res.status === 204 ? null : res.json();
 }
@@ -40,8 +44,9 @@ async function rawUpload(path, file, contentType) {
   });
   if (!res.ok) {
     let detail = `${res.status}`;
-    try { detail = (await res.json()).error || detail; } catch { /* keep status */ }
-    throw failed(res, detail);
+    let code;
+    try { const data = await res.json(); detail = data.error || detail; code = data.code; } catch { /* keep status */ }
+    throw failed(res, detail, code);
   }
   return res.json();
 }
@@ -56,6 +61,7 @@ export const api = {
   trace: (payload) => request('POST', '/api/trace', payload),
   impact: (nodeId) => request('POST', '/api/impact', { nodeId }),
   impactSuggestions: () => request('GET', '/api/impact/suggestions'),
+  guestStatus: () => request('GET', '/api/guest'),
   datasets: () => request('GET', '/api/datasets'),
   uploadDataset: (name, csv) => request('POST', '/api/datasets/upload', { name, csv }),
   deleteDataset: (id) => request('DELETE', `/api/datasets/${id}`),

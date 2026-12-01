@@ -5,7 +5,7 @@ import './landing.css';
  * Public marketing page. `onStart` is the primary action: Google sign-in when
  * signed out, or "open the workspace" when already signed in / demo mode.
  */
-export default function Landing({ onStart, startLabel = 'Map my system', signedIn = false, error }) {
+export default function Landing({ onStart, startLabel = 'Map my system', signedIn = false, error, onGuest, guest, notice }) {
   const [menu, setMenu] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   useReveal();
@@ -44,7 +44,7 @@ export default function Landing({ onStart, startLabel = 'Map my system', signedI
       </header>
 
       <main id="top">
-        <Hero onStart={onStart} startLabel={startLabel} error={error} />
+        <Hero onStart={onStart} startLabel={startLabel} error={error} onGuest={onGuest} guest={guest} notice={notice} />
         <Marquee />
         <Features />
         <HowItWorks />
@@ -60,7 +60,7 @@ export default function Landing({ onStart, startLabel = 'Map my system', signedI
 
 /* ------------------------------------------------------------------ hero */
 
-function Hero({ onStart, startLabel, error }) {
+function Hero({ onStart, startLabel, error, onGuest, guest, notice }) {
   const ref = useRef(null);
   // Mouse parallax: write the pointer offset into CSS vars; layers multiply it.
   const onMove = (e) => {
@@ -86,7 +86,19 @@ function Hero({ onStart, startLabel, error }) {
             the column in the table and ask about it in plain English.
           </p>
           <div className="lp-rise" style={{ '--d': 4 }}>
+            {notice && <div className="lp-notice" role="status">{notice}</div>}
             <button className="lp-cta" onClick={onStart}>{startLabel} <span aria-hidden>→</span></button>
+            {onGuest && guest && (
+              <div className="lp-guest">
+                <button className="lp-guest-btn" onClick={onGuest}>
+                  <span className="lp-guest-clock" aria-hidden>⏱</span> Try it free for {guest.ttlMinutes} min, no sign-in
+                </button>
+                <p className="lp-guest-note">
+                  Demo system preloaded · nothing is saved, everything is deleted when the {guest.ttlMinutes} minutes end ·
+                  {' '}{guest.askLimit} Ask Atlas questions, which are answered by Google Gemini · uploads up to {guest.uploadMb} MB
+                </p>
+              </div>
+            )}
             {error && <div className="lp-error">{error}</div>}
           </div>
           <div className="lp-proof lp-rise" style={{ '--d': 5 }}>

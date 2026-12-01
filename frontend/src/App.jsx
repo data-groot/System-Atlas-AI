@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Routes, Route, Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { AtlasProvider, useAtlas } from './context/AtlasContext.jsx';
-import { AuthProvider, useAuth } from './context/AuthContext.jsx';
+import { AuthProvider, useAuth, GUEST_ENDED_KEY } from './context/AuthContext.jsx';
+import GuestTimer from './components/GuestTimer.jsx';
 import AtlasPanel from './components/AtlasPanel.jsx';
 import CommandPalette from './components/CommandPalette.jsx';
 import Landing, { Spark } from './pages/Landing.jsx';
@@ -42,7 +43,8 @@ function TopBar({ onPalette }) {
       <span style={{ flex: 1 }} />
       <div className="actions">
         <button className="primary" onClick={() => atlas.setOpen(!atlas.open)}>✦ <span className="hide-sm">Ask Atlas</span></button>
-        {auth.status === 'signed-in' && auth.user && (
+        {auth.user?.isGuest && <GuestTimer />}
+        {auth.status === 'signed-in' && auth.user && !auth.user.isGuest && (
           <div className="user-chip" title={auth.user.email || ''}>
             {auth.user.photo
               ? <img className="user-avatar" src={auth.user.photo} alt="" referrerPolicy="no-referrer" />
@@ -60,11 +62,20 @@ function TopBar({ onPalette }) {
 function LoginScreen() {
   const auth = useAuth();
   const [error, setError] = useState(null);
+  const [ended] = useState(() => sessionStorage.getItem(GUEST_ENDED_KEY) === '1');
   const start = async () => {
     setError(null);
     try { await auth.login(); } catch (err) { setError(err.message); }
   };
-  return <Landing onStart={start} startLabel="Continue with Google" error={error} />;
+  const guest = async () => {
+    setError(null);
+    try { await auth.loginGuest(); } catch (err) { setError(`Couldn't start a guest session: ${err.message}`); }
+  };
+  return (
+    <Landing onStart={start} startLabel="Continue with Google" error={error}
+      onGuest={guest} guest={auth.guestCfg}
+      notice={ended ? 'Your guest session ended and everything in it was deleted. Sign in with Google to keep your work, or start another guest session.' : null} />
+  );
 }
 
 /** Floating button on every feature page: warp back to this page's chapter in the book. */
