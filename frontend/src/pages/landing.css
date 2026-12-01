@@ -83,12 +83,6 @@
 /* ------------------------------------------------------------------ hero */
 .lp-hero { min-height: 600px; padding: 56px 0 72px; --mx: 0; --my: 0; }
 .lp-hero-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 24px; }
-.lp-badge {
-  display: inline-flex; align-items: center; gap: 12px;
-  border: 1px solid var(--ink); font-family: var(--mono); font-size: 13px; letter-spacing: 0.06em;
-  padding: 0 12px 0 0; height: 32px;
-}
-.lp-badge-icon { width: 32px; height: 32px; background: var(--ink); display: inline-flex; align-items: center; justify-content: center; margin: -1px 0 -1px -1px; }
 .lp-cta {
   display: inline-flex; align-items: center; gap: 12px;
   background: var(--orange); color: #fff; border: 1px solid var(--ink); border-radius: 999px;
@@ -172,12 +166,6 @@
 .lp-float-path { margin: 6px 0 8px; font-family: var(--mono); font-size: 11px; color: var(--text-secondary); }
 .chip-ok { font-weight: 700; font-size: 11px; border: 1.5px solid var(--ink); border-radius: 999px; padding: 1px 8px; background: var(--mint); }
 
-/* --------------------------------------------------------------- marquee */
-.lp-marquee { border-block: 1px solid var(--ink); overflow: hidden; padding: 20px 0; }
-.lp-marquee-track { display: flex; gap: 48px; width: max-content; animation: lpMarquee 40s linear infinite; }
-.lp-marquee:hover .lp-marquee-track { animation-play-state: paused; }
-.lp-tech { display: inline-flex; align-items: center; gap: 10px; font-family: var(--mono); font-size: 16px; font-weight: 600; white-space: nowrap; }
-@keyframes lpMarquee { to { transform: translateX(-50%); } }
 
 /* -------------------------------------------------------------- sections */
 .lp-section { padding: 128px 0; }
@@ -321,12 +309,10 @@
   .lp-numbers { grid-template-columns: 1fr; }
   .lp-number { border-left: 0 !important; }
   .lp-number:nth-child(n + 2) { border-top: 1px solid var(--ink); }
-  .lp-badge { font-size: 10.5px; }
   .lp-proof { font-size: 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .lp-reveal, .lp-rise { opacity: 1 !important; transform: none !important; }
-  .lp-marquee-track { animation: none; }
 }
 
 /* guest mode entry on the hero */

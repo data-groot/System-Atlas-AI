@@ -45,7 +45,6 @@ export default function Landing({ onStart, startLabel = 'Map my system', signedI
 
       <main id="top">
         <Hero onStart={onStart} startLabel={startLabel} error={error} onGuest={onGuest} guest={guest} notice={notice} />
-        <Marquee />
         <Features />
         <HowItWorks />
         <Numbers />
@@ -72,10 +71,6 @@ function Hero({ onStart, startLabel, error, onGuest, guest, notice }) {
     <section className="lp-hero" ref={ref} onMouseMove={onMove}>
       <div className="lp-container lp-hero-grid">
         <div className="lp-hero-copy">
-          <div className="lp-badge lp-rise" style={{ '--d': 0 }}>
-            <span className="lp-badge-icon"><Spark size={14} color="#fff" /></span>
-            ENGINEERING INTELLIGENCE PLATFORM
-          </div>
           <h1 className="lp-h1">
             <span className="lp-rise" style={{ '--d': 1 }}>Map it.</span>
             <span className="lp-rise" style={{ '--d': 2 }}>Ask it.</span>
@@ -159,19 +154,6 @@ function HeroArt() {
         <div className="lp-float-path">RevenueCard → GET /api/analytics/revenue</div>
         <span className="chip-ok">✓ verified</span>
       </div>
-    </div>
-  );
-}
-
-/* --------------------------------------------------------------- marquee */
-
-const STACK = ['React', 'Express', 'FastAPI', 'Flask', 'TypeScript', 'Python', 'SQLite', 'PostgreSQL DDL', 'CSV', 'Go', 'Java', 'LangGraph', 'Gemini', 'Claude'];
-
-function Marquee() {
-  const row = STACK.map((s) => <span key={s} className="lp-tech"><Spark size={12} /> {s}</span>);
-  return (
-    <div className="lp-marquee" aria-label="Supported stacks">
-      <div className="lp-marquee-track">{row}{row}</div>
     </div>
   );
 }
