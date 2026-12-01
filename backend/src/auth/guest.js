@@ -8,7 +8,7 @@ import { currentUid, isGuestUid, requestContext, safeUid } from './context.js';
  *
  *  - Identity: Firebase *anonymous* sign-in. The auth middleware maps those
  *    tokens to a `guest_<uid>` workspace, isolated like any signed-in user.
- *  - Lifetime: GUEST_TTL_MIN (10) minutes from the anonymous sign-in time
+ *  - Lifetime: GUEST_TTL_MIN (30) minutes from the anonymous sign-in time
  *    (the token's auth_time), so expiry is enforced the same on every instance.
  *  - Storage: nothing persistent. Guest files live under the OS temp dir
  *    (RAM-backed on Cloud Run) and are deleted when the session ends; the
@@ -19,7 +19,7 @@ import { currentUid, isGuestUid, requestContext, safeUid } from './context.js';
 const env = (k, d) => Number(process.env[k]) || d;
 export const GUEST = {
   enabled: process.env.GUEST_MODE !== 'off',
-  ttlMs: env('GUEST_TTL_MIN', 10) * 60_000,
+  ttlMs: env('GUEST_TTL_MIN', 30) * 60_000,
   askLimit: env('GUEST_ASK_LIMIT', 10),
   dailyAskLimit: env('GUEST_DAILY_ASK_LIMIT', 200),
   sessionsPerIpHour: env('GUEST_SESSIONS_PER_IP_HOUR', 5),
@@ -50,7 +50,7 @@ export function admitGuest({ firebaseUid, startedAt, ip = 'unknown', now = Date.
   const expiresAt = startedAt + GUEST.ttlMs;
   if (now >= expiresAt) {
     purgeGuest(uid);
-    return fail(401, 'guest_expired', 'Your 10-minute guest session has ended and its data was deleted. Sign in with Google to keep working, or start a new guest session.');
+    return fail(401, 'guest_expired', `Your ${GUEST.ttlMs / 60_000}-minute guest session has ended and its data was deleted. Sign in with Google to keep working, or start a new guest session.`);
   }
   let session = sessions.get(uid);
   if (!session) {

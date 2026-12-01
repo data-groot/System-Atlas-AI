@@ -16,7 +16,7 @@ export function currentUid() {
   return requestContext.getStore()?.uid || 'demo';
 }
 
-/** Guest (anonymous, 10-minute) workspaces are prefixed by the auth middleware. */
+/** Guest (anonymous, time-limited) workspaces are prefixed by the auth middleware. */
 export function isGuestUid(uid = currentUid()) {
   return String(uid).startsWith('guest_');
 }

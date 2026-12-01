@@ -10,7 +10,7 @@ import { setTokenProvider } from '../api.js';
  * from the server-provided public web config and gate the app on a session.
  *
  * Guest mode: Firebase anonymous sign-in. The server gives the anonymous uid a
- * 10-minute, temp-storage-only workspace with the demo system preloaded.
+ * time-limited (30 min), temp-storage-only workspace with the demo system preloaded.
  */
 const AuthCtx = createContext(null);
 export const useAuth = () => useContext(AuthCtx);
