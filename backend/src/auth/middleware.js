@@ -1,5 +1,5 @@
 import { requestContext } from './context.js';
-import { IS_DEMO, AUTH_MODE, FIREBASE_PROJECT_ID } from '../config.js';
+import { IS_DEMO, AUTH_MODE, FIREBASE_PROJECT_ID, MAX_ZIP_MB } from '../config.js';
 import { admitGuest, GUEST } from './guest.js';
 
 /**
@@ -78,6 +78,8 @@ export function publicConfig() {
           projectId: FIREBASE_PROJECT_ID,
         }
       : null,
+    // Cloud Run (K_SERVICE is set there) rejects request bodies over 32 MiB before they reach us.
+    maxUploadMb: process.env.K_SERVICE ? Math.min(MAX_ZIP_MB, 32) : MAX_ZIP_MB,
     guest: AUTH_MODE === 'firebase' && GUEST.enabled
       ? { ttlMinutes: GUEST.ttlMs / 60_000, askLimit: GUEST.askLimit, uploadMb: GUEST.uploadMb }
       : null,

@@ -22,6 +22,7 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [fb, setFb] = useState(null);
   const [guestCfg, setGuestCfg] = useState(null); // { ttlMinutes, askLimit, uploadMb } or null when disabled
+  const [maxUploadMb, setMaxUploadMb] = useState(null); // server/platform request-size cap
 
   useEffect(() => {
     let cancelled = false;
@@ -29,6 +30,7 @@ export function AuthProvider({ children }) {
       try {
         const cfg = await (await fetch('/api/config')).json();
         if (cancelled) return;
+        setMaxUploadMb(cfg.maxUploadMb || null);
         if (!cfg.authRequired) { setStatus('open'); return; }
         if (!cfg.firebase?.apiKey) { setStatus('unconfigured'); return; }
         setGuestCfg(cfg.guest || null);
@@ -65,6 +67,8 @@ export function AuthProvider({ children }) {
     status,
     user,
     guestCfg,
+    // Effective upload cap for this user, in MB (guests get a smaller one).
+    uploadMb: user?.isGuest && guestCfg ? guestCfg.uploadMb : maxUploadMb,
     login: async () => {
       if (!fb) return;
       // Leaving a guest session for a real account: wipe the guest data first.
@@ -81,7 +85,7 @@ export function AuthProvider({ children }) {
       if (fb.auth.currentUser?.isAnonymous) await endGuest(fb);
       await fb.signOut(fb.auth);
     },
-  }), [status, user, fb, guestCfg]);
+  }), [status, user, fb, guestCfg, maxUploadMb]);
 
   return <AuthCtx.Provider value={value}>{children}</AuthCtx.Provider>;
 }

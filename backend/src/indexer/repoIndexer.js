@@ -23,7 +23,8 @@ const LANG_BY_EXT = {
   '.sql': 'sql', '.html': 'web', '.css': 'web', '.vue': 'web', '.svelte': 'web',
   '.md': 'doc', '.yml': 'config', '.yaml': 'config', '.toml': 'config',
 };
-const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', 'coverage', '__pycache__', '.venv', 'venv', 'target', 'vendor', '.next']);
+const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', 'coverage', '__pycache__', '.venv', 'venv', 'target', 'vendor', '.next',
+  'site-packages', 'dist-packages', '__MACOSX', '.mypy_cache', '.pytest_cache', '.turbo', '.cache']);
 const SKIP_FILES = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|poetry\.lock)$/;
 
 export function indexRepo(repoDir, repoName) {
@@ -556,7 +557,7 @@ function walk(dir, onFile) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     if (entry.isDirectory()) {
       if (!SKIP_DIRS.has(entry.name)) walk(path.join(dir, entry.name), onFile);
-    } else {
+    } else if (!entry.name.startsWith('._') && entry.name !== '.DS_Store') { // macOS metadata, never source
       onFile(path.join(dir, entry.name));
     }
   }
