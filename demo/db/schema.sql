@@ -20,9 +20,10 @@ CREATE TABLE orders (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     customer_id  INTEGER NOT NULL REFERENCES customers(id),
     status       TEXT NOT NULL DEFAULT 'pending'
-                 CHECK (status IN ('pending', 'paid', 'shipped', 'delivered', 'cancelled')),
+                 CHECK (status IN ('pending', 'paid', 'shipped', 'delivered', 'cancelled', 'refunded')),
     total_amount REAL NOT NULL,
-    created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+    tracking_number TEXT -- set once the order ships
 );
 
 CREATE TABLE order_items (

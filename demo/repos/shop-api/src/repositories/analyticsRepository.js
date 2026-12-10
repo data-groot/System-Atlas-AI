@@ -25,3 +25,15 @@ export function revenueByMonth() {
     )
     .all();
 }
+
+// Average discount per paid order, for the upcoming promotions dashboard.
+export function averageDiscount() {
+  const row = db
+    .prepare(
+      `SELECT AVG(o.discount_amount) AS avg_discount
+         FROM orders o
+        WHERE o.status IN ('paid', 'shipped', 'delivered')`
+    )
+    .get();
+  return row.avg_discount || 0;
+}

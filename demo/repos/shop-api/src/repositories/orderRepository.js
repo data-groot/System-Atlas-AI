@@ -17,7 +17,7 @@ export function findAllOrders() {
 export function findOrderById(orderId) {
   return db
     .prepare(
-      `SELECT o.id, o.status, o.total_amount, o.created_at, o.customer_id,
+      `SELECT o.id, o.status, o.total_amount, o.created_at, o.customer_id, o.tracking_number,
               c.full_name AS customer_name
          FROM orders o
          JOIN customers c ON c.id = o.customer_id

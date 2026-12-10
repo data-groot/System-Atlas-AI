@@ -3,6 +3,8 @@ import { getWorkspace } from '../atlas/workspace.js';
 import { computeFlows } from '../atlas/flows.js';
 import { traceConcept, describePath, tracePathsDown, tracePathsUp } from '../graph/trace.js';
 import { blastRadius, impactSuggestions } from '../graph/impact.js';
+import { computeDrift } from '../analysis/drift.js';
+import { getDb } from '../store/database.js';
 
 const router = Router();
 
@@ -53,6 +55,14 @@ router.post('/impact', (req, res) => {
 
 router.get('/impact/suggestions', (req, res) => {
   res.json(impactSuggestions(getWorkspace().index));
+});
+
+// Drift Radar: code assumptions vs the schema and live data. Cached on the
+// workspace, which is rebuilt whenever a source changes.
+router.get('/drift', (req, res) => {
+  const ws = getWorkspace();
+  ws.drift ??= computeDrift(ws, getDb());
+  res.json(ws.drift);
 });
 
 export default router;
