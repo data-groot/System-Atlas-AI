@@ -19,6 +19,7 @@ import AskPage from './pages/AskPage.jsx';
 import ReportsPage from './pages/ReportsPage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
 import ImpactPage from './pages/ImpactPage.jsx';
+import DriftPage from './pages/DriftPage.jsx';
 
 function TopBar({ onPalette }) {
   const atlas = useAtlas();
@@ -157,6 +158,7 @@ function Shell() {
             <Route path="/cross/flows" element={<CrossFlowsPage />} />
             <Route path="/cross/search" element={<CrossSearchPage />} />
             <Route path="/cross/impact" element={<ImpactPage />} />
+            <Route path="/cross/drift" element={<DriftPage />} />
             <Route path="/ask" element={<AskPage />} />
             <Route path="/reports" element={<ReportsPage />} />
             <Route path="/settings" element={<SettingsPage />} />

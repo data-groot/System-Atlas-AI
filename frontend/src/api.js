@@ -61,6 +61,7 @@ export const api = {
   trace: (payload) => request('POST', '/api/trace', payload),
   impact: (nodeId) => request('POST', '/api/impact', { nodeId }),
   impactSuggestions: () => request('GET', '/api/impact/suggestions'),
+  drift: () => request('GET', '/api/drift'),
   guestStatus: () => request('GET', '/api/guest'),
   datasets: () => request('GET', '/api/datasets'),
   uploadDataset: (name, csv) => request('POST', '/api/datasets/upload', { name, csv }),

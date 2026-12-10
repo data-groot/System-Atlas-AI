@@ -38,7 +38,11 @@ INSERT INTO orders (customer_id, status, total_amount, created_at) VALUES
 (8, 'pending', 89.50, '2026-03-03 10:11:00'),
 (1, 'paid', 313.95, '2026-03-12 15:36:00'),
 (7, 'pending', 24.99, '2026-03-21 11:59:00'),
-(2, 'cancelled', 249.00, '2026-03-28 16:44:00');
+(2, 'cancelled', 249.00, '2026-03-28 16:44:00'),
+(5, 'refunded', 149.00, '2026-04-02 10:20:00');
+
+-- Carriers assign tracking numbers once an order ships.
+UPDATE orders SET tracking_number = printf('TRK%05d', id) WHERE status IN ('shipped', 'delivered');
 
 INSERT INTO order_items (order_id, product_id, quantity, unit_price) VALUES
 (1, 1, 1, 129.99), (1, 2, 1, 89.50),
@@ -76,7 +80,8 @@ INSERT INTO payments (order_id, amount, method, status, paid_at) VALUES
 (13, 45.00, 'bank_transfer', 'captured', '2026-02-16 09:49:33'),
 (14, 149.00, 'card', 'captured', '2026-02-24 13:30:05'),
 (16, 313.95, 'card', 'captured', '2026-03-12 15:37:41'),
-(18, 249.00, 'card', 'refunded', '2026-03-28 16:45:12');
+(18, 249.00, 'card', 'refunded', '2026-03-28 16:45:12'),
+(19, 149.00, 'paypal', 'refunded', '2026-04-02 10:21:40');
 
 -- password for both accounts: "password123" (bcrypt)
 INSERT INTO users (email, password_hash, role) VALUES

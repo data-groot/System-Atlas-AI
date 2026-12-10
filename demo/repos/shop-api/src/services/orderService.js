@@ -30,6 +30,7 @@ export async function getOrderWithItems(orderId) {
     status: row.status,
     total: row.total_amount,
     createdAt: row.created_at,
+    trackingCode: row.tracking_number.toUpperCase(),
     items,
     payment: payment ? { method: payment.method, status: payment.status, paidAt: payment.paid_at } : null,
   };

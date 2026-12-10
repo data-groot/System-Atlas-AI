@@ -9,6 +9,7 @@ const PAGES = [
   { label: 'End-to-End Flows', hint: 'Cross-system', icon: '⇄', to: '/cross/flows' },
   { label: 'Global Search', hint: 'Cross-system', icon: '⌕', to: '/cross/search' },
   { label: 'Blast Radius — what breaks if I change…', hint: 'Cross-system', icon: '◎', to: '/cross/impact' },
+  { label: 'Drift Radar — code vs real data', hint: 'Cross-system', icon: '⌖', to: '/cross/drift' },
   { label: 'Ask Atlas — investigation mode', hint: 'Full page', icon: '✦', to: '/ask' },
   { label: 'Reports', hint: 'Workspace', icon: '▤', to: '/reports' },
   { label: 'Settings', hint: 'Workspace', icon: '⚙', to: '/settings' },

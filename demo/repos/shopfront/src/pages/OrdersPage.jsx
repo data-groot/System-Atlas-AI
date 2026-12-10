@@ -30,7 +30,7 @@ export default function OrdersPage() {
         </thead>
         <tbody>
           {orders.map((order) => (
-            <tr key={order.id}>
+            <tr key={order.id} className={order.status === 'canceled' ? 'row-cancelled' : undefined}>
               <td>
                 <Link to={`/orders/${order.id}`}>#{order.id}</Link>
               </td>
