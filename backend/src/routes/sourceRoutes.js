@@ -65,6 +65,7 @@ function connectZipBuffer(name, buffer, res) {
   if (nameTaken(name)) return res.status(400).json({ error: `A repository named "${name}" already exists in this workspace.` });
 
   const targetDir = path.join(userDir(), 'repos', name.replace(/[^\w.-]/g, '_'));
+  let macMeta = 0;
   try {
     const zip = new AdmZip(buffer);
     fs.rmSync(targetDir, { recursive: true, force: true });
@@ -73,8 +74,10 @@ function connectZipBuffer(name, buffer, res) {
       const entryName = entry.entryName.replace(/\\/g, '/');
       // Zip-slip protection + skip junk.
       if (entryName.includes('..') || path.isAbsolute(entryName)) continue;
-      if (/(^|\/)(node_modules|\.git|dist|build|coverage|__pycache__|venv|\.venv)(\/|$)/.test(entryName)) continue;
+      if (/(^|\/)(node_modules|\.git|dist|build|coverage|__pycache__|venv|\.venv|site-packages|dist-packages|__MACOSX)(\/|$)/.test(entryName)) continue;
       if (entry.isDirectory) continue;
+      const base = entryName.split('/').pop();
+      if (base.startsWith('._') || base === '.DS_Store') { macMeta++; continue; } // macOS metadata, never source
       if (entry.header.size > 5 * 1024 * 1024) continue; // per-file cap: source files are small; big entries are binaries/media
       const dest = path.join(targetDir, entryName);
       if (!path.resolve(dest).startsWith(path.resolve(targetDir))) continue;
@@ -101,7 +104,11 @@ function connectZipBuffer(name, buffer, res) {
   }
   if (indexed.files.length === 0) {
     fs.rmSync(targetDir, { recursive: true, force: true });
-    return res.status(400).json({ error: 'No source files found in the zip.' });
+    return res.status(400).json({
+      error: macMeta
+        ? `This zip only contains macOS metadata files (${macMeta} "._" files), not your code. That happens when a folder is zipped while its files are online-only in iCloud or OneDrive. Upload the folder instead, or make the files available offline and zip again.`
+        : 'No source files found in the zip.',
+    });
   }
 
   addRepoSource({ name, path: repoDir, origin: 'zip' });
